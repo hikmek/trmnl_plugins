@@ -107,10 +107,18 @@ jobs:
         continue-on-error: true
         run: node plugins/pictures/fetch.mjs
 
+      # --- Plugin #7: weather-gb (Game Boy weather for Grabo; votes between
+      #     MET nowcast, MET/Yr, SMHI and 5 Open-Meteo models; fetches the
+      #     weather at most every ~15 min, republishes its slot files on
+      #     every run) ---
+      - name: Fetch weather-gb data
+        continue-on-error: true
+        run: node plugins/weather-gb/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin7 data
+      # - name: Fetch plugin8 data
       #   continue-on-error: true
-      #   run: node plugins/plugin7/fetch.mjs
+      #   run: node plugins/plugin8/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -147,7 +155,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -170,6 +178,7 @@ jobs:
             <li><a href="banksy/data.json">banksy/data.json</a></li>
             <li><a href="broforce/data.json">broforce/data.json</a></li>
             <li><a href="pictures/data.json">pictures/data.json</a></li>
+            <li><a href="weather-gb/data.json">weather-gb/data.json</a></li>
           </ul>
           </body></html>
           EOF

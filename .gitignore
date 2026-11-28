@@ -2,3 +2,5 @@ node_modules/
 public/
 # Full-size photos for generate-pictures.mjs - only the pixel-art output is published
 plugins/pictures/originals/
+# Original phone photos of the kids' drawings - only the pixelated versions are published
+plugins/weather-gb/kids/source/
