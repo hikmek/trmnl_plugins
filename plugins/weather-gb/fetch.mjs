@@ -1,0 +1,453 @@
+// TRMNL Plugin #7: Game Boy weather for Gråbo
+//
+// Centre: the clock (handwritten digits), the current weather (next 0-120
+// min) as your hand-drawn picture with your handwritten name under it, and
+// the temperature in handwritten digits. One side: a random drawing by the
+// kids. Other side: the next weather change within 8 hours (time, picture,
+// name, temperature). All Game Boy pixel art.
+//
+// Weather = a vote between every source that answers (each is optional):
+//   - MET Norway nowcast        (radar-based, right now)        api.met.no
+//   - MET Norway locationforecast (hourly)                     api.met.no
+//   - SMHI snow1g                (hourly)        opendata-download-metfcst.smhi.se
+//   - Open-Meteo, one request per model (hourly): ECMWF, DWD ICON, NOAA GFS,
+//     MET Nordic, DMI HARMONIE                                api.open-meteo.com
+// Each source's forecast is mapped to your 26 weather statuses, split into
+// features (precipitation type, intensity, showers, thunder, cloud cover,
+// fog), and the features are voted on - so e.g. 3 of 7 sources saying
+// "light rain" doesn't win over 4 saying "dry". Temperature = median.
+//
+// Output (like the pictures plugin, so the clock redraws every refresh even
+// when GitHub delays this workflow):
+//   public/weather-gb/slots/0000.json ... 2359.json  <- TRMNL polls these
+//   public/weather-gb/data.json                      <- latest data (+ kid schedule)
+// plus the static art (icons, labels, glyphs, kids).
+//
+// The weather is fetched at most every MIN_INTERVAL_MINUTES (15). Runs in
+// between republish the slot files from the last data.json, so nothing
+// disappears from GitHub Pages.
+
+import { readdir, writeFile, mkdir, copyFile, readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fetchWithRetry } from "../../lib/http.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ART_DIR = path.join(__dirname, "art");
+const KIDS_DIR = path.join(__dirname, "kids");
+const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "weather-gb");
+const OUTPUT_PATH = path.join(PUBLIC_DIR, "data.json");
+
+const LOCATION = { name: "Gråbo", lat: 57.835, lon: 12.3 };
+const TIMEZONE = "Europe/Stockholm";
+const USER_AGENT = "trmnl-plugins-hikmek/1.0 github.com/hikmek/trmnl_plugins";
+const BASE_URL = "https://hikmek.github.io/trmnl_plugins/weather-gb";
+const LIVE_DATA_URL = `${BASE_URL}/data.json`;
+const MIN_INTERVAL_MINUTES = 14; // ~every 15 min (a bit under to absorb schedule jitter)
+const NOW_WINDOW_HOURS = 2; // "current weather" = the next 0-120 minutes
+const LATER_FROM_HOURS = 3; // the "coming weather" side looks at +3h ...
+const LATER_TO_HOURS = 8; // ... to +8h
+const SLOT_MINUTES = 15; // kid picture + side change every 15 minutes
+const OPEN_METEO_MODELS = {
+  ecmwf_ifs025: "ECMWF",
+  icon_seamless: "DWD ICON",
+  gfs_seamless: "NOAA GFS",
+  metno_seamless: "MET Nordic",
+  dmi_seamless: "DMI HARMONIE",
+};
+const HOUR = 3600 * 1000;
+
+// ---------------------------------------------------------------------------
+// Your 26 statuses, described as features.
+//   p: precipitation (none | rain | sleet | snow), i: intensity 1-3,
+//   s: showers, t: thunder, c: cloud cover 0-4, f: fog
+// ---------------------------------------------------------------------------
+const STATUS = {
+  "klart": { p: "none", c: 0 },
+  "mest-klart": { p: "none", c: 1 },
+  "halvklart": { p: "none", c: 2 },
+  "mycket-moln-sol": { p: "none", c: 3 },
+  "mycket-moln": { p: "none", c: 4 },
+  "dimma": { p: "none", c: 4, f: true },
+  "latt-regnskur": { p: "rain", i: 1, s: true },
+  "regnskur": { p: "rain", i: 2, s: true },
+  "kraftig-regnskur": { p: "rain", i: 3, s: true },
+  "askskur": { p: "rain", i: 2, s: true, t: true },
+  "latt-by-regn-sno": { p: "sleet", i: 1, s: true },
+  "by-regn-sno": { p: "sleet", i: 2, s: true },
+  "kraftig-by-sno-regn": { p: "sleet", i: 3, s: true },
+  "latt-snoby": { p: "snow", i: 1, s: true },
+  "snoby": { p: "snow", i: 2, s: true },
+  "kraftig-snoby": { p: "snow", i: 3, s: true },
+  "latt-regn": { p: "rain", i: 1 },
+  "regn": { p: "rain", i: 2 },
+  "kraftigt-regn": { p: "rain", i: 3 },
+  "regn-med-aska": { p: "rain", i: 2, t: true },
+  "latt-snoblandat-regn": { p: "sleet", i: 1 },
+  "snoblandat-regn": { p: "sleet", i: 2 },
+  "kraftigt-snoblandat-regn": { p: "sleet", i: 3 },
+  "latt-snofall": { p: "snow", i: 1 },
+  "snofall": { p: "snow", i: 2 },
+  "ymnigt-snofall": { p: "snow", i: 3 },
+};
+
+function statusFromFeatures({ p, i, s, t, c, f }) {
+  if (p === "none") return f ? "dimma" : ["klart", "mest-klart", "halvklart", "mycket-moln-sol", "mycket-moln"][c];
+  if (p === "rain" && t) return s ? "askskur" : "regn-med-aska";
+  const names = {
+    rain: s ? ["latt-regnskur", "regnskur", "kraftig-regnskur"] : ["latt-regn", "regn", "kraftigt-regn"],
+    sleet: s ? ["latt-by-regn-sno", "by-regn-sno", "kraftig-by-sno-regn"] : ["latt-snoblandat-regn", "snoblandat-regn", "kraftigt-snoblandat-regn"],
+    snow: s ? ["latt-snoby", "snoby", "kraftig-snoby"] : ["latt-snofall", "snofall", "ymnigt-snofall"],
+  };
+  return names[p][i - 1];
+}
+
+// How "big" a status is - used to pick the most notable weather a single
+// source expects within a time window.
+function weight(slug) {
+  const st = STATUS[slug];
+  if (st.p !== "none") return 100 + st.i * 10 + (st.t ? 5 : 0) + (st.p === "snow" ? 2 : st.p === "sleet" ? 1 : 0);
+  return st.f ? 50 : st.c;
+}
+
+const median = (xs) => {
+  const a = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+const mode = (xs) => {
+  const n = {};
+  for (const x of xs) n[x] = (n[x] ?? 0) + 1;
+  return Object.entries(n).sort((a, b) => b[1] - a[1])[0][0];
+};
+
+// Combine several sources' statuses into one, feature by feature.
+function vote(slugs) {
+  const sts = slugs.map((s) => STATUS[s]);
+  const wet = sts.filter((s) => s.p !== "none");
+  if (wet.length * 2 > sts.length) {
+    // most sources expect precipitation
+    return statusFromFeatures({
+      p: mode(wet.map((s) => s.p)),
+      i: Math.round(median(wet.map((s) => s.i))),
+      s: wet.filter((s) => s.s).length * 2 > wet.length,
+      t: sts.filter((s) => s.t).length * 3 >= sts.length, // thunder if a third say so
+    });
+  }
+  const dry = sts.filter((s) => s.p === "none");
+  if (dry.filter((s) => s.f).length * 2 > dry.length) return "dimma";
+  // Clouds: median of everyone (wet sources count as overcast).
+  return statusFromFeatures({ p: "none", c: Math.round(median(sts.map((s) => (s.p === "none" ? s.c : 4)))) });
+}
+
+// ---------------------------------------------------------------------------
+// Each source -> your statuses
+// ---------------------------------------------------------------------------
+
+// MET Norway symbol_code (Yr's symbols), with _day/_night/_polartwilight removed.
+const MET = {
+  clearsky: "klart", fair: "mest-klart", partlycloudy: "halvklart", cloudy: "mycket-moln", fog: "dimma",
+  lightrainshowers: "latt-regnskur", rainshowers: "regnskur", heavyrainshowers: "kraftig-regnskur",
+  lightrainshowersandthunder: "askskur", rainshowersandthunder: "askskur", heavyrainshowersandthunder: "askskur",
+  lightsleetshowers: "latt-by-regn-sno", sleetshowers: "by-regn-sno", heavysleetshowers: "kraftig-by-sno-regn",
+  lightssleetshowersandthunder: "latt-by-regn-sno", lightsleetshowersandthunder: "latt-by-regn-sno",
+  sleetshowersandthunder: "by-regn-sno", heavysleetshowersandthunder: "kraftig-by-sno-regn",
+  lightsnowshowers: "latt-snoby", snowshowers: "snoby", heavysnowshowers: "kraftig-snoby",
+  lightssnowshowersandthunder: "latt-snoby", lightsnowshowersandthunder: "latt-snoby",
+  snowshowersandthunder: "snoby", heavysnowshowersandthunder: "kraftig-snoby",
+  lightrain: "latt-regn", rain: "regn", heavyrain: "kraftigt-regn",
+  lightrainandthunder: "regn-med-aska", rainandthunder: "regn-med-aska", heavyrainandthunder: "regn-med-aska",
+  lightsleet: "latt-snoblandat-regn", sleet: "snoblandat-regn", heavysleet: "kraftigt-snoblandat-regn",
+  lightsleetandthunder: "latt-snoblandat-regn", sleetandthunder: "snoblandat-regn", heavysleetandthunder: "kraftigt-snoblandat-regn",
+  lightsnow: "latt-snofall", snow: "snofall", heavysnow: "ymnigt-snofall",
+  lightsnowandthunder: "latt-snofall", snowandthunder: "snofall", heavysnowandthunder: "ymnigt-snofall",
+};
+const fromMet = (code) => (code ? MET[code.replace(/_(day|night|polartwilight)$/, "")] ?? null : null);
+
+// SMHI weather symbol 1-27 (same numbering as the classic Wsymb2).
+const SMHI = [null,
+  "klart", "mest-klart", "halvklart", "halvklart", "mycket-moln-sol", "mycket-moln", "dimma",
+  "latt-regnskur", "regnskur", "kraftig-regnskur", "askskur",
+  "latt-by-regn-sno", "by-regn-sno", "kraftig-by-sno-regn",
+  "latt-snoby", "snoby", "kraftig-snoby",
+  "latt-regn", "regn", "kraftigt-regn", "regn-med-aska",
+  "latt-snoblandat-regn", "snoblandat-regn", "kraftigt-snoblandat-regn",
+  "latt-snofall", "snofall", "ymnigt-snofall"];
+const fromSmhi = (n) => SMHI[n] ?? null;
+
+// WMO weather code (Open-Meteo).
+const WMO = {
+  0: "klart", 1: "mest-klart", 2: "halvklart", 3: "mycket-moln", 45: "dimma", 48: "dimma",
+  51: "latt-regn", 53: "latt-regn", 55: "regn", 56: "latt-snoblandat-regn", 57: "snoblandat-regn",
+  61: "latt-regn", 63: "regn", 65: "kraftigt-regn", 66: "latt-snoblandat-regn", 67: "snoblandat-regn",
+  71: "latt-snofall", 73: "snofall", 75: "ymnigt-snofall", 77: "latt-snofall",
+  80: "latt-regnskur", 81: "regnskur", 82: "kraftig-regnskur", 85: "latt-snoby", 86: "kraftig-snoby",
+  95: "askskur", 96: "askskur", 99: "askskur",
+};
+const fromWmo = (n) => WMO[n] ?? null;
+
+// Every source returns { name, hours: [{ start, temp, status }], now?: { temp, status } }
+// where `start` (ms) begins the hour the status describes and `temp` is the
+// temperature at `start`.
+
+async function getJson(url, headers = {}) {
+  const res = await fetchWithRetry(url, { headers: { "User-Agent": USER_AGENT, ...headers } }, { retries: 2 });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+async function metNowcast() {
+  const j = await getJson(`https://api.met.no/weatherapi/nowcast/2.0/complete?lat=${LOCATION.lat}&lon=${LOCATION.lon}`);
+  const e = j.properties.timeseries[0];
+  const status = fromMet(e.data.next_1_hours?.summary?.symbol_code);
+  return { name: "MET nowcast", hours: [], now: { temp: e.data.instant.details.air_temperature, status } };
+}
+
+async function metForecast() {
+  const j = await getJson(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${LOCATION.lat}&lon=${LOCATION.lon}`);
+  const hours = j.properties.timeseries.map((e) => ({
+    start: Date.parse(e.time),
+    temp: e.data.instant.details.air_temperature,
+    status: fromMet(e.data.next_1_hours?.summary?.symbol_code ?? e.data.next_6_hours?.summary?.symbol_code),
+  }));
+  return { name: "MET (Yr)", hours };
+}
+
+async function smhi() {
+  const j = await getJson(
+    `https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/${LOCATION.lon}/lat/${LOCATION.lat}/data.json`,
+  );
+  const hours = j.timeSeries.map((e) => {
+    const end = Date.parse(e.time);
+    const start = e.intervalParametersStartTime ? Date.parse(e.intervalParametersStartTime) : end - HOUR;
+    return { start, temp: e.data.air_temperature, status: fromSmhi(e.data.symbol_code) };
+  });
+  return { name: "SMHI", hours };
+}
+
+async function openMeteo(model, name) {
+  const j = await getJson(
+    `https://api.open-meteo.com/v1/forecast?latitude=${LOCATION.lat}&longitude=${LOCATION.lon}` +
+      `&hourly=temperature_2m,weather_code&models=${model}&forecast_days=2&timeformat=unixtime&timezone=GMT`,
+  );
+  const h = j.hourly;
+  // Open-Meteo's hourly weather code describes the PRECEDING hour.
+  const hours = h.time.map((t, k) => ({
+    start: t * 1000 - HOUR,
+    temp: h.temperature_2m[k],
+    status: fromWmo(h.weather_code[k]),
+  })).filter((x) => x.status && typeof x.temp === "number");
+  if (!hours.length) throw new Error("no data");
+  return { name: `Open-Meteo ${name}`, hours };
+}
+
+async function fetchAllSources() {
+  const jobs = [
+    metNowcast(),
+    metForecast(),
+    smhi(),
+    ...Object.entries(OPEN_METEO_MODELS).map(([m, n]) => openMeteo(m, n)),
+  ];
+  const names = ["MET nowcast", "MET (Yr)", "SMHI", ...Object.values(OPEN_METEO_MODELS).map((n) => `Open-Meteo ${n}`)];
+  const results = await Promise.allSettled(jobs);
+  const ok = [];
+  results.forEach((r, k) => {
+    if (r.status === "fulfilled") ok.push(r.value);
+    else console.error(`  ${names[k]} failed - skipping: ${r.reason?.message ?? r.reason}`);
+  });
+  return ok;
+}
+
+// ---------------------------------------------------------------------------
+// Combine
+// ---------------------------------------------------------------------------
+
+// The most notable status a source expects in [from, to).
+function notableIn(src, from, to) {
+  const inWindow = src.hours.filter((h) => h.status && h.start < to && h.start + HOUR > from);
+  if (!inWindow.length) return null;
+  return inWindow.reduce((best, h) => (weight(h.status) > weight(best) ? h.status : best), inWindow[0].status);
+}
+
+// A source's temperature closest to time t (within 90 min).
+function tempAt(src, t) {
+  let best = null;
+  for (const h of src.hours) {
+    if (typeof h.temp !== "number") continue;
+    const d = Math.abs(h.start - t);
+    if (d <= 1.5 * HOUR && (!best || d < best.d)) best = { d, v: h.temp };
+  }
+  return best?.v ?? null;
+}
+
+function combine(sources, nowMs) {
+  // Now: the next 0-120 minutes.
+  const nowStatuses = [];
+  const nowTemps = [];
+  for (const src of sources) {
+    const st = src.now?.status ?? notableIn(src, nowMs, nowMs + NOW_WINDOW_HOURS * HOUR);
+    if (st) nowStatuses.push(st);
+    const t = src.now?.temp ?? tempAt(src, nowMs);
+    if (typeof t === "number") nowTemps.push(t);
+  }
+  if (!nowStatuses.length || !nowTemps.length) throw new Error("no usable weather from any source");
+  const now = { status: vote(nowStatuses), temp: Math.round(median(nowTemps)) };
+
+  // Later: the first whole hour in +3h..+8h where the kind of weather
+  // (dry / rain / sleet / snow / fog) differs from now - "rain at 22:00".
+  // If nothing changes, show +8h.
+  const kind = (slug) => (STATUS[slug].f ? "fog" : STATUS[slug].p);
+  const hourStart = Math.floor(nowMs / HOUR) * HOUR;
+  let later = null;
+  for (let h = LATER_FROM_HOURS; h <= LATER_TO_HOURS; h++) {
+    const t = hourStart + h * HOUR;
+    const sts = sources.map((s) => s.hours.find((x) => x.start === t)?.status).filter(Boolean);
+    const temps = sources.map((s) => tempAt(s, t)).filter((v) => typeof v === "number");
+    if (!sts.length || !temps.length) continue;
+    later = { at: t, status: vote(sts), temp: Math.round(median(temps)) };
+    if (kind(later.status) !== kind(now.status)) break;
+  }
+  return { now, later };
+}
+
+// ---------------------------------------------------------------------------
+// Output helpers
+// ---------------------------------------------------------------------------
+
+const glyphUrl = (g) => `${BASE_URL}/glyphs/${g}.png`;
+function tempGlyphs(t) {
+  const out = t < 0 ? [glyphUrl("minus")] : [];
+  for (const ch of String(Math.abs(t))) out.push(glyphUrl(ch));
+  out.push(glyphUrl("degree"));
+  return out;
+}
+function localHHMM(ms) {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE, hour: "2-digit", minute: "2-digit", hour12: false })
+    .format(new Date(ms))
+    .replace(".", ":");
+}
+function timeGlyphs(hhmm) {
+  return [...hhmm].map((ch) => glyphUrl(ch === ":" ? "colon" : ch));
+}
+function describe(status, temp) {
+  return {
+    status,
+    text: STATUS_TEXT[status],
+    icon_url: `${BASE_URL}/icons/${status}.png`,
+    label_url: `${BASE_URL}/labels/${status}.png`,
+    temp,
+    temp_glyphs: tempGlyphs(temp),
+  };
+}
+let STATUS_TEXT = {};
+
+async function copyDir(from, to, filter) {
+  await mkdir(to, { recursive: true });
+  let files = [];
+  try {
+    files = (await readdir(from)).filter(filter);
+  } catch {
+    return [];
+  }
+  for (const f of files) await copyFile(path.join(from, f), path.join(to, f));
+  return files.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+}
+
+async function getLiveData() {
+  try {
+    const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+async function main() {
+  // Static art -> GitHub Pages (every run - the site is rebuilt each time).
+  const isPng = (f) => f.endsWith(".png");
+  await copyDir(path.join(ART_DIR, "icons"), path.join(PUBLIC_DIR, "icons"), isPng);
+  await copyDir(path.join(ART_DIR, "labels"), path.join(PUBLIC_DIR, "labels"), isPng);
+  await copyDir(path.join(ART_DIR, "glyphs"), path.join(PUBLIC_DIR, "glyphs"), isPng);
+  const kids = await copyDir(KIDS_DIR, path.join(PUBLIC_DIR, "kids"), (f) => /^kid-\d+\.png$/.test(f));
+  STATUS_TEXT = Object.fromEntries(
+    Object.entries(JSON.parse(await readFile(path.join(ART_DIR, "statuses.json"), "utf8"))).map(([k, v]) => [k, v.text]),
+  );
+
+  const live = await getLiveData();
+  const nowMs = Date.now();
+  const liveAgeMin = live?.generated_at ? (nowMs - Date.parse(live.generated_at)) / 60000 : Infinity;
+
+  let data;
+  if (live && liveAgeMin < MIN_INTERVAL_MINUTES && process.env.FORCE_FETCH !== "true") {
+    console.log(`weather-gb: last fetch ${liveAgeMin.toFixed(1)} min ago - republishing it`);
+    data = live;
+  } else {
+    const sources = await fetchAllSources();
+    console.log(`weather-gb: ${sources.length} sources answered: ${sources.map((s) => s.name).join(", ")}`);
+    let weather;
+    try {
+      weather = combine(sources, nowMs);
+    } catch (err) {
+      if (!live) throw err;
+      console.error(`weather-gb: ${err.message} - keeping the last data`);
+      data = live;
+    }
+    if (weather) {
+      // A random kid drawing + side for every 15-minute block of the day,
+      // re-shuffled at every weather update; never the same drawing twice
+      // in a row.
+      const blocks = [];
+      for (let b = 0; b < (24 * 60) / SLOT_MINUTES; b++) {
+        const others = kids.filter((k) => k !== blocks[b - 1]?.file);
+        const pool = others.length ? others : kids;
+        const file = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+        blocks.push({ file, side: Math.random() < 0.5 ? "left" : "right" });
+      }
+      data = {
+        plugin: "weather-gb",
+        generated_at: new Date(nowMs).toISOString(),
+        location: LOCATION.name,
+        sources: sources.map((s) => s.name),
+        source_count: sources.length,
+        digits_url: `${BASE_URL}/glyphs`, // clock: + "/0.png" ... "/9.png", "/colon.png"
+        now: describe(weather.now.status, weather.now.temp),
+        later: weather.later
+          ? {
+              ...describe(weather.later.status, weather.later.temp),
+              time: localHHMM(weather.later.at),
+              time_glyphs: timeGlyphs(localHHMM(weather.later.at)),
+            }
+          : null,
+        kid_blocks: blocks,
+      };
+    }
+  }
+
+  await mkdir(PUBLIC_DIR, { recursive: true });
+  await writeFile(OUTPUT_PATH, JSON.stringify(data, null, 2));
+
+  // One file per minute (see the pictures plugin for why): the minute in
+  // the file name is UTC, because that's what TRMNL's "now" is.
+  const { kid_blocks: blocks = [], ...rest } = data;
+  const slotsDir = path.join(PUBLIC_DIR, "slots");
+  await mkdir(slotsDir, { recursive: true });
+  for (let m = 0; m < 24 * 60; m++) {
+    const hhmm = `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
+    const block = blocks[Math.floor(m / SLOT_MINUTES)];
+    const slot = {
+      ...rest,
+      slot: hhmm,
+      kid_side: block?.file ? block.side : "none",
+      kid_url: block?.file ? `${BASE_URL}/kids/${block.file}` : null,
+    };
+    await writeFile(path.join(slotsDir, `${hhmm}.json`), JSON.stringify(slot));
+  }
+  console.log(`weather-gb: now ${data.now.status} ${data.now.temp}°, later ${data.later?.time} ${data.later?.status} ${data.later?.temp}° - wrote 1440 slot files`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

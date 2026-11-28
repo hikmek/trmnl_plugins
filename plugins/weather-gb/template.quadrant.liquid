@@ -1,0 +1,46 @@
+{%- comment -%}
+  Paste into the "Quadrant" tab of the weather-gb plugin's Edit Markup.
+  Compact version: the current weather (clock, picture, name, temperature)
+  and the coming weather next to it. No kids' drawing (too little room).
+  Shown at zoom 1/3: every Game Boy pixel is exactly 1 screen pixel.
+{%- endcomment -%}
+
+{%- assign utc_offset = trmnl.user.utc_offset | default: 3600 -%}
+{%- assign now_local = "now" | date: "%s" | plus: utc_offset -%}
+{%- assign hhmm = now_local | date: "%H%M" -%}
+{%- assign gen_local = generated_at | date: "%s" | plus: utc_offset -%}
+{%- assign gen_hm = gen_local | date: "%H:%M" -%}
+
+<style>
+  .gbq-col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; zoom: 0.3333; width: 540px; flex: none; }
+  .gbq-col img { display: block; image-rendering: pixelated; }
+  .gbq-row { display: flex; align-items: flex-end; justify-content: center; }
+</style>
+
+<div class="layout layout--row" style="justify-content: space-around; align-items: center;">
+  <div class="gbq-col">
+    <div class="gbq-row">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 0 }}.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 1 }}.png">
+      <img src="{{ digits_url }}/colon.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 2 }}.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 3 }}.png">
+    </div>
+    <img src="{{ now.icon_url }}">
+    <img src="{{ now.label_url }}">
+    <div class="gbq-row">{% for g in now.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+  </div>
+  {%- if later -%}
+  <div class="gbq-col">
+    <div class="gbq-row">{% for g in later.time_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+    <img src="{{ later.icon_url }}">
+    <img src="{{ later.label_url }}">
+    <div class="gbq-row">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+  </div>
+  {%- endif -%}
+</div>
+
+<div class="title_bar">
+  <span class="title">{{ location | default: "Gråbo" }}</span>
+  <span class="instance" style="margin-left: auto;">Uppdaterad {{ gen_hm }}</span>
+</div>

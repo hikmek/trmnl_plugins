@@ -1,0 +1,73 @@
+{%- comment -%}
+  Paste into the TRMNL Private Plugin "Markup" editor (Full tab) for the
+  weather-gb plugin. Polling URL (exactly like this):
+    https://hikmek.github.io/trmnl_plugins/weather-gb/slots/{{ "now" | date: "%H%M" }}.json
+
+  Centre: clock, current weather picture (next 0-120 min), handwritten name,
+  temperature. One side: a kids' drawing (kid_side = left/right, changes
+  every 15 min). Other side: the coming weather (time, picture, name, temp).
+
+  All art is Game Boy pixel art saved at 3x; every column is shown at
+  zoom 2/3 so each Game Boy pixel is an exact 2x2 block on screen.
+{%- endcomment -%}
+
+{%- assign utc_offset = trmnl.user.utc_offset | default: 3600 -%}
+{%- assign now_local = "now" | date: "%s" | plus: utc_offset -%}
+{%- assign hhmm = now_local | date: "%H%M" -%}
+{%- assign gen_local = generated_at | date: "%s" | plus: utc_offset -%}
+{%- assign gen_hm = gen_local | date: "%H:%M" -%}
+{%- assign gen_day = gen_local | date: "%Y%m%d" -%}
+{%- assign now_day = now_local | date: "%Y%m%d" -%}
+{%- if gen_day == now_day -%}{%- assign gen_when = "idag" -%}{%- else -%}{%- assign gen_when = gen_local | date: "%-d/%-m" -%}{%- endif -%}
+
+<style>
+  .gb-col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; zoom: 0.6667; width: 360px; flex: none; }
+  .gb-col img { display: block; image-rendering: pixelated; }
+  .gb-row { display: flex; align-items: flex-end; justify-content: center; }
+</style>
+
+{%- capture kid_col -%}
+  <div class="gb-col"><img src="{{ kid_url }}"></div>
+{%- endcapture -%}
+
+{%- capture now_col -%}
+  <div class="gb-col">
+    <div class="gb-row">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 0 }}.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 1 }}.png">
+      <img src="{{ digits_url }}/colon.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 2 }}.png">
+      <img src="{{ digits_url }}/{{ hhmm | slice: 3 }}.png">
+    </div>
+    <img src="{{ now.icon_url }}">
+    <img src="{{ now.label_url }}">
+    <div class="gb-row">{% for g in now.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+  </div>
+{%- endcapture -%}
+
+{%- capture later_col -%}
+  {%- if later -%}
+  <div class="gb-col">
+    <div class="gb-row">{% for g in later.time_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+    <img src="{{ later.icon_url }}">
+    <img src="{{ later.label_url }}">
+    <div class="gb-row">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+  </div>
+  {%- endif -%}
+{%- endcapture -%}
+
+<div class="layout layout--row" style="justify-content: space-around; align-items: center;">
+  {%- if kid_side == "left" -%}
+    {{ kid_col }}{{ now_col }}{{ later_col }}
+  {%- elsif kid_side == "right" -%}
+    {{ later_col }}{{ now_col }}{{ kid_col }}
+  {%- else -%}
+    {{ now_col }}{{ later_col }}
+  {%- endif -%}
+</div>
+
+<div class="title_bar">
+  <span class="title">{{ location | default: "Gråbo" }}</span>
+  <span class="instance">{{ source_count }} väderkällor</span>
+  <span class="instance" style="margin-left: auto;">Data uppdaterad kl {{ gen_hm }} {{ gen_when }}</span>
+</div>
