@@ -11,6 +11,13 @@ on:
   push:
     branches: [main]
   workflow_dispatch: {}
+  # External "alarm clock" (e.g. cron-job.org) POSTing
+  # https://api.github.com/repos/hikmek/trmnl_plugins/dispatches with
+  # {"event_type":"tick"} every 15 min. GitHub's own schedule above can be
+  # delayed or skipped for hours; these runs start right away, so the
+  # weather-gb data stays fresh 24/7. (Not forced: throttles still apply.)
+  repository_dispatch:
+    types: [tick]
 
 permissions:
   contents: read

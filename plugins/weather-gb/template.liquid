@@ -3,9 +3,10 @@
   weather-gb plugin. Polling URL (exactly like this):
     https://hikmek.github.io/trmnl_plugins/weather-gb/slots/{{ "now" | date: "%H%M" }}.json
 
-  Centre: clock, current weather picture (next 0-120 min), handwritten name,
-  temperature. One side: a kids' drawing (kid_side = left/right, changes
-  every 15 min). Other side: the coming weather (time, picture, name, temp).
+  Left, "nu": clock, current weather picture (next 0-120 min), handwritten
+  name, temperature. Middle: a kids' drawing (changes every 15 min).
+  Right, "kommande": time, picture, name, temperature of the coming weather.
+  The headings "nu" / "kommande" are made from your own handwritten letters.
 
   All art is Game Boy pixel art saved at 3x; every column is shown at
   zoom 2/3 so each Game Boy pixel is an exact 2x2 block on screen.
@@ -26,12 +27,9 @@
   .gb-row { display: flex; align-items: flex-end; justify-content: center; }
 </style>
 
-{%- capture kid_col -%}
-  <div class="gb-col"><img src="{{ kid_url }}"></div>
-{%- endcapture -%}
-
-{%- capture now_col -%}
+<div class="layout layout--row" style="justify-content: space-around; align-items: center;">
   <div class="gb-col">
+    <img src="{{ heading_now_url }}">
     <div class="gb-row">
       <img src="{{ digits_url }}/{{ hhmm | slice: 0 }}.png">
       <img src="{{ digits_url }}/{{ hhmm | slice: 1 }}.png">
@@ -43,26 +41,19 @@
     <img src="{{ now.label_url }}">
     <div class="gb-row">{% for g in now.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
   </div>
-{%- endcapture -%}
 
-{%- capture later_col -%}
+  {%- if kid_url -%}
+  <div class="gb-col"><img src="{{ kid_url }}"></div>
+  {%- endif -%}
+
   {%- if later -%}
   <div class="gb-col">
+    <img src="{{ heading_later_url }}">
     <div class="gb-row">{% for g in later.time_glyphs %}<img src="{{ g }}">{% endfor %}</div>
     <img src="{{ later.icon_url }}">
     <img src="{{ later.label_url }}">
     <div class="gb-row">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
   </div>
-  {%- endif -%}
-{%- endcapture -%}
-
-<div class="layout layout--row" style="justify-content: space-around; align-items: center;">
-  {%- if kid_side == "left" -%}
-    {{ kid_col }}{{ now_col }}{{ later_col }}
-  {%- elsif kid_side == "right" -%}
-    {{ later_col }}{{ now_col }}{{ kid_col }}
-  {%- else -%}
-    {{ now_col }}{{ later_col }}
   {%- endif -%}
 </div>
 

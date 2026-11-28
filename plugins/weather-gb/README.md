@@ -2,18 +2,20 @@
 
 TRMNL private plugin (Polling strategy), all Game Boy pixel art:
 
-- **Centre:** the clock (your handwritten digits), the current weather for the
-  next 0-120 minutes as your hand-drawn picture, your handwritten name for it
-  underneath, and the temperature in handwritten digits.
-- **One side:** a random drawing by the kids. Side and drawing change every
-  15 minutes, never the same drawing twice in a row.
-- **Other side:** the coming weather - the first hour within +3..+8 h where the
-  kind of weather changes (dry / rain / sleet / snow / fog), e.g. "23:00, Lätt
-  regn, 1°". If nothing changes, it shows +8 h.
+- **Left - "nu":** the clock (your handwritten digits), the current weather for
+  the next 0-120 minutes as your hand-drawn picture, your handwritten name for
+  it underneath, and the temperature in handwritten digits.
+- **Middle:** a random drawing by the kids, changing every 15 minutes, never the
+  same drawing twice in a row.
+- **Right - "kommande":** the coming weather - the first hour within +3..+8 h
+  where the kind of weather changes (dry / rain / sleet / snow / fog), e.g.
+  "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
+- The headings "nu" and "kommande" are put together from your own handwritten
+  letters on the label sheets (see `HEADINGS` in `generate-art.mjs`).
 - **Title bar:** Gråbo, how many weather sources answered, and when the data was
   last updated.
 
-Quadrant view: current weather + coming weather side by side (no kids' drawing).
+Quadrant view: "nu" on the left, "kommande" on the right (no kids' drawing).
 
 ## Weather sources (voted)
 
@@ -35,6 +37,21 @@ the median. Temperature is the median of all sources.
 The weather is fetched at most every 15 minutes; runs in between republish the
 last data.
 
+### Every 15 minutes, 24/7
+
+GitHub's own schedule (`*/5` in the workflow) is best effort - runs can be
+delayed or skipped for hours. So an external "alarm clock" triggers the
+workflow every 15 minutes through GitHub's API (`repository_dispatch`,
+event type `tick`):
+
+- Service: cron-job.org (free), every 15 minutes
+- `POST https://api.github.com/repos/hikmek/trmnl_plugins/dispatches`
+- Headers: `Accept: application/vnd.github+json`,
+  `Authorization: Bearer <token>`, `X-GitHub-Api-Version: 2022-11-28`
+- Body: `{"event_type":"tick"}`
+- Token: a fine-grained personal access token for **only** this repository,
+  permission **Contents: Read and write** (nothing else).
+
 ## TRMNL setup
 
 Create a **Private Plugin**:
@@ -53,7 +70,7 @@ workflow is late - same trick as the pictures plugin.
 
 | Script | Makes | From |
 |---|---|---|
-| `generate-art.mjs` | `art/icons/*`, `art/labels/*`, `art/glyphs/*`, `art/statuses.json` | your sheets in `art/source/` + the clock digits from `plugins/pictures/digits` |
+| `generate-art.mjs` | `art/icons/*`, `art/labels/*`, `art/glyphs/*`, `art/headings/*`, `art/statuses.json` | your sheets in `art/source/` + the clock digits from `plugins/pictures/digits` |
 | `generate-kids.mjs` | `kids/kid-1.png` ... | phone photos in `kids/source/` (not in git) |
 
 Run them by hand when the drawings change:
@@ -65,8 +82,9 @@ node plugins/weather-gb/generate-kids.mjs
 
 **Adding a kids' drawing:** put the photo in `kids/source/` and add a line to
 `DRAWINGS` in `generate-kids.mjs` with a crop box (just the drawing), `turn` if
-it was drawn sideways, and `mode`: `"line"` for pen/marker drawings, `"tone"`
-for coloured pictures.
+it was drawn sideways, `erase` boxes for anything to blank out (names,
+writing), and `mode`: `"line"` for pen/marker drawings, `"tone"` for coloured
+pictures. Everything comes out pure black and white.
 
 ## Data (`slots/HHMM.json`)
 

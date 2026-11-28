@@ -1,10 +1,11 @@
 // TRMNL Plugin #7: Game Boy weather for Gråbo
 //
-// Centre: the clock (handwritten digits), the current weather (next 0-120
-// min) as your hand-drawn picture with your handwritten name under it, and
-// the temperature in handwritten digits. One side: a random drawing by the
-// kids. Other side: the next weather change within 8 hours (time, picture,
-// name, temperature). All Game Boy pixel art.
+// Left, "nu": the clock (handwritten digits), the current weather (next
+// 0-120 min) as your hand-drawn picture with your handwritten name under
+// it, and the temperature in handwritten digits. Middle: a random drawing
+// by the kids (changes every 15 min). Right, "kommande": the next weather
+// change within 8 hours (time, picture, name, temperature). All Game Boy
+// pixel art; "nu"/"kommande" are made from your own handwritten letters.
 //
 // Weather = a vote between every source that answers (each is optional):
 //   - MET Norway nowcast        (radar-based, right now)        api.met.no
@@ -370,6 +371,7 @@ async function main() {
   await copyDir(path.join(ART_DIR, "icons"), path.join(PUBLIC_DIR, "icons"), isPng);
   await copyDir(path.join(ART_DIR, "labels"), path.join(PUBLIC_DIR, "labels"), isPng);
   await copyDir(path.join(ART_DIR, "glyphs"), path.join(PUBLIC_DIR, "glyphs"), isPng);
+  await copyDir(path.join(ART_DIR, "headings"), path.join(PUBLIC_DIR, "headings"), isPng);
   const kids = await copyDir(KIDS_DIR, path.join(PUBLIC_DIR, "kids"), (f) => /^kid-\d+\.png$/.test(f));
   STATUS_TEXT = Object.fromEntries(
     Object.entries(JSON.parse(await readFile(path.join(ART_DIR, "statuses.json"), "utf8"))).map(([k, v]) => [k, v.text]),
@@ -395,7 +397,9 @@ async function main() {
       data = live;
     }
     if (weather) {
-      // A random kid drawing + side for every 15-minute block of the day,
+      // A random kid drawing for every 15-minute block of the day (the side
+      // is kept in the data for older templates; the current ones always
+      // show the drawing in the middle),
       // re-shuffled at every weather update; never the same drawing twice
       // in a row.
       const blocks = [];
@@ -412,6 +416,8 @@ async function main() {
         sources: sources.map((s) => s.name),
         source_count: sources.length,
         digits_url: `${BASE_URL}/glyphs`, // clock: + "/0.png" ... "/9.png", "/colon.png"
+        heading_now_url: `${BASE_URL}/headings/nu.png`,
+        heading_later_url: `${BASE_URL}/headings/kommande.png`,
         now: describe(weather.now.status, weather.now.temp),
         later: weather.later
           ? {

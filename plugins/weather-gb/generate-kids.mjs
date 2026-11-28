@@ -57,12 +57,9 @@ const DRAWINGS = [
     erase: [[4044, 0, 5011, 933], [4600, 889, 5011, 1211], [4400, 889, 4600, 1056]], // the writing in the corner
   },
   {
-    file: "IMG_0002.jpeg", crop: [630, 860, 1160, 1990], mode: "tone", channel: "min", white: 0.55, // dinosaur
-    erase: [[1470, 560, 2100, 1240]], // the speech bubble coming out of its mouth
-  },
-  {
     file: "IMG_0003.jpeg", crop: [880, 420, 4250, 3250], turn: 270, mode: "line", channel: 0, k: 0.62, // stick figure
-    erase: [[4860, 860, 5320, 1856], [5170, 1850, 5320, 1984], [4630, 1350, 4960, 1648]], // the name + its arrow
+    erase: [[4860, 860, 5320, 1856], [5170, 1850, 5320, 1984], [4630, 1350, 4960, 1648], // the name + its arrow
+      [4880, 420, 5130, 760]], // torn paper corner (dark desk showing through)
   },
   { file: "IMG_0005.jpeg", crop: [450, 1250, 3450, 1900], mode: "line", channel: 0, k: 0.7 }, // fish on cardboard
 ];

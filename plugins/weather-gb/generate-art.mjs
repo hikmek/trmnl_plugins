@@ -11,6 +11,11 @@
 //         plugins/weather-gb/art/labels/<status>.png  (the handwritten name)
 //         plugins/weather-gb/art/statuses.json        (status -> name, sizes)
 //         plugins/weather-gb/art/glyphs/              (clock/temperature digits)
+//         plugins/weather-gb/art/headings/nu.png, kommande.png
+//
+// The headings "nu" and "kommande" are put together from YOUR handwritten
+// letters on the label sheets (see HEADINGS) - you never wrote those words,
+// but every letter is there.
 //
 // The glyphs are the handwritten clock digits from the pictures plugin
 // (plugins/pictures/digits, made by generate-digits.mjs) plus a minus sign
@@ -36,6 +41,7 @@ const INK = 128; // sheet pixel darker than this = pen
 // stay readable, and thinning eats small letters and snowflakes).
 const ICON = { cell: 4, coverage: 0.3, thin: false };
 const LABEL = { cell: 4, coverage: 0.25, thin: false };
+const HEADING = { cell: 2.5, coverage: 0.3, thin: false }; // "nu" / "kommande": bigger than the labels
 const PAD = 1; // white Game Boy pixels around each cut-out
 
 // Where everything is on the sheets: [x0, x1, y0, y1] in sheet pixels.
@@ -85,6 +91,54 @@ const STATUSES = [
   { slug: "snofall", text: "Snöfall", sheet: 5, pic: [0, 422, 21, 259], label: [0, 422, 277, 343] },
   { slug: "ymnigt-snofall", text: "Ymnigt snöfall", sheet: 5, pic: [422, 974, 22, 283], label: [422, 974, 289, 384] },
 ];
+
+// Headings built letter by letter: [sheet, [x0, x1, y0, y1]] per piece,
+// pasted left to right with their bottoms on one baseline.
+const HEADINGS = {
+  nu: [
+    [2, [715, 743, 328, 354]], // n  (from "Regnskur")
+    [2, [804, 832, 310, 336]], // u  (from "Regnskur")
+  ],
+  kommande: [
+    [2, [770, 797, 311, 346]], // k  (from "Regnskur")
+    [3, [192, 219, 424, 472]], // o  (from "och" in "Kraftig by av snö och regn")
+    [1, [294, 336, 1153, 1179]], // m  (from "Mycket moln")
+    [1, [294, 336, 1153, 1179]], // m
+    [4, [831, 931, 866, 922]], // and (from "Snöblandat")
+    [1, [576, 597, 345, 372]], // e  (from "Mest klart")
+  ],
+};
+const LETTER_GAP = 6; // sheet pixels between pasted pieces
+
+// Compose a heading into an in-memory "sheet" so cutOut() can pixelate it
+// exactly like the labels.
+async function composeHeading(name, pieces) {
+  const parts = [];
+  for (const [sheetNo, [x0, x1, y0, y1]] of pieces) {
+    const sh = await loadSheet(sheetNo);
+    let minX = x1, maxX = x0, minY = y1, maxY = y0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      if (!sh.ink[y * sh.w + x]) continue;
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
+    parts.push({ sh, minX, maxX, minY, maxY });
+  }
+  const tallest = Math.max(...parts.map((p) => p.maxY - p.minY + 1));
+  const w = parts.reduce((s, p) => s + (p.maxX - p.minX + 1) + LETTER_GAP, LETTER_GAP);
+  const h = tallest + LETTER_GAP * 2;
+  const ink = new Uint8Array(w * h);
+  let left = LETTER_GAP;
+  for (const p of parts) {
+    const pw = p.maxX - p.minX + 1;
+    const top = h - LETTER_GAP - (p.maxY - p.minY + 1); // bottoms on the baseline
+    for (let y = p.minY; y <= p.maxY; y++) for (let x = p.minX; x <= p.maxX; x++) {
+      if (p.sh.ink[y * p.sh.w + x]) ink[(top + y - p.minY) * w + left + x - p.minX] = 1;
+    }
+    left += pw + LETTER_GAP;
+  }
+  sheets[`heading-${name}`] = { ink, w, h };
+  return { w, h };
+}
 
 // Zhang-Suen thinning on a 0/1 grid -> 1-pixel strokes (same as the digits).
 function thin(grid, w, h) {
@@ -176,8 +230,9 @@ async function cutOut(sheetNo, [x0, x1, y0, y1], erase, paste, outFile, { cell: 
     for (let gx = 0; gx < gw - PAD * 2; gx++) {
       let n = 0;
       let total = 0;
-      for (let y = minY + gy * CELL; y < Math.min(minY + (gy + 1) * CELL, maxY + 1); y++)
-        for (let x = minX + gx * CELL; x < Math.min(minX + (gx + 1) * CELL, maxX + 1); x++) {
+      // (floored, so CELL may be fractional)
+      for (let y = Math.floor(minY + gy * CELL); y < Math.min(Math.floor(minY + (gy + 1) * CELL), maxY + 1); y++)
+        for (let x = Math.floor(minX + gx * CELL); x < Math.min(Math.floor(minX + (gx + 1) * CELL), maxX + 1); x++) {
           n += ink[y * w + x];
           total++;
         }
@@ -235,6 +290,12 @@ async function main() {
     );
     index[s.slug] = { text: s.text, icon, label };
     console.log(`  ${s.slug.padEnd(26)} icon ${icon.width}x${icon.height}  label ${label.width}x${label.height}`);
+  }
+  await mkdir(path.join(ART_DIR, "headings"), { recursive: true });
+  for (const [name, pieces] of Object.entries(HEADINGS)) {
+    const { w, h } = await composeHeading(name, pieces);
+    const size = await cutOut(`heading-${name}`, [0, w, 0, h], [], [], path.join(ART_DIR, "headings", `${name}.png`), HEADING);
+    console.log(`  heading ${name}: ${size.width}x${size.height}`);
   }
   await writeFile(path.join(ART_DIR, "statuses.json"), JSON.stringify(index, null, 2));
   console.log(`Wrote ${STATUSES.length} icons + labels and art/statuses.json`);
