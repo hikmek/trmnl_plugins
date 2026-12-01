@@ -465,6 +465,13 @@ async function publishEl(el, nowMs) {
   }
 }
 
+// Today and tomorrow (Stockholm) as "YYYY-MM-DD", for the price API.
+function elDates(nowMs) {
+  const day = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms));
+  const today = day(nowMs);
+  return [today, day(Date.parse(`${today}T12:00:00Z`) + 86400000)];
+}
+
 async function getLiveData() {
   try {
     const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
@@ -494,7 +501,17 @@ async function main() {
   let data;
   if (live && liveAgeMin < MIN_INTERVAL_MINUTES && process.env.FORCE_FETCH !== "true") {
     console.log(`weather-gb: last fetch ${liveAgeMin.toFixed(1)} min ago - republishing it`);
-    data = live;
+    data = { ...live };
+    // Fill in panels the stored data lacks (e.g. right after a code update).
+    if (!data.news) {
+      data.news = await fetchNews();
+      console.log(`weather-gb: no stored headlines - Text-TV ${data.news ? `${data.news.items.length} headlines` : "unavailable"}`);
+    }
+    const q = Math.floor(nowMs / 900000) * 900000;
+    if (!data.el?.prices?.some((p) => p.start <= q && q < p.end)) {
+      data.el = (await fetchEl(elDates(nowMs))) ?? data.el ?? null;
+      console.log(`weather-gb: no stored price for now - elpris ${data.el ? `${data.el.prices.length} quarters` : "unavailable"}`);
+    }
   } else {
     const sources = await fetchAllSources();
     console.log(`weather-gb: ${sources.length} sources answered: ${sources.map((s) => s.name).join(", ")}`);
@@ -509,9 +526,7 @@ async function main() {
     if (weather) {
       const news = await fetchNews();
       console.log(`weather-gb: Text-TV ${news ? `${news.items.length} headlines` : "unavailable - keeping the last ones"}`);
-      const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(nowMs));
-      const tomorrowKey = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(Date.parse(`${todayKey}T12:00:00Z`) + 86400000));
-      const el = await fetchEl([todayKey, tomorrowKey]);
+      const el = await fetchEl(elDates(nowMs));
       console.log(`weather-gb: elpris ${el ? `${el.prices.length} quarters` : "unavailable - keeping the last ones"}`);
       data = {
         plugin: "weather-gb",
