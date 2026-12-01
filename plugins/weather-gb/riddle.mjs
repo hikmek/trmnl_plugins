@@ -9,8 +9,8 @@
 
 import { loadFont, createCanvas, drawText, fillRect, wrap, textWidth, toPng, LINE_H } from "./pixeltext.mjs";
 
-export const RIDDLE_W = 300;
-export const RIDDLE_H = 336;
+export const RIDDLE_W = 250;
+export const RIDDLE_H = 350;
 
 // --- deterministic randomness per date --------------------------------
 function seedFrom(str) {

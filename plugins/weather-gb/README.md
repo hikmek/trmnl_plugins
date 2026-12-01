@@ -10,7 +10,7 @@ TRMNL private plugin (Polling strategy), all Game Boy pixel art:
   fog), e.g. "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
 - The headings "nu" and "kommande" are put together from your own handwritten
   letters on the label sheets (see `HEADINGS` in `generate-art.mjs`).
-- **Top right - Dagens mattegåta:** two Swedish math riddles a day for
+- **Middle - Dagens mattegåta:** two Swedish math riddles a day for
   kids 8-12, made by `riddle.mjs`: "Lätt" (about 8-10: + and - stories,
   multiplication, sharing equally, change from a bill, x + 17 = 42, order
   of operations) and "Klurig" (about 10-12: think-of-a-number, 3x + 5 = 26,
@@ -20,13 +20,25 @@ TRMNL private plugin (Polling strategy), all Game Boy pixel art:
   types rotate so no two days in a row are alike. Every answer is checked to
   be a whole number. Yesterday's answers are shown at the bottom of the panel.
   Notation as in Swedish schools: · for times, / for division.
+- **Right, top - SVT Text-TV:** headlines from page 100, topped up with the
+  inrikes (101) and utrikes (104) index pages, each with its page number -
+  as many as fit, drawn by `news.mjs`. Source: texttv.nu's API, fetched with
+  the weather (~every 15 min).
+- **Right, bottom - Elpris SE3:** the price for the current 15 minutes, the
+  spot price for the current hour (mean of its four quarters) and a bar chart
+  of the day with the current quarter marked (past quarters dotted). Nord Pool
+  day-ahead prices for SE3, öre/kWh excl. VAT, from elprisetjustnu.se (free,
+  no key; tomorrow's prices come around 13:00). Lerum Energi's "rörligt
+  kvartspris" follows these prices. `el.mjs` draws one image per quarter of
+  the next 24 h (`el/HHMM.png`) and every slot file points at the quarter it
+  will be shown in, so the price ticks over every 15 minutes.
 - **Food band (bottom):** "Idag" and "Imorgon" - the school's vegetarian
   lunch on school days, the family's hemmamat on weekend days:
   Mon-Thu skolmat + skolmat, Fri skolmat + hemmamat (lördag), Sat hemmamat +
   hemmamat, Sun hemmamat + skolmat (måndag). Data from the lunch-lerum
   ("Matn") plugin, incl. its per-word food icons. Drawn by `food.mjs` as two
   ready-made pixel images, rebuilt on every run.
-- Riddle and food text use a bitmap pixel font (GNU Unifont 8x16, SIL OFL,
+- Riddle, news, electricity and food text use a bitmap pixel font (GNU Unifont 8x16, SIL OFL,
   subset in `font/unifont-8x16.json`, drawn by `pixeltext.mjs`).
 - **Title bar:** Gråbo, how many weather sources answered, and when the data was
   last updated.
@@ -108,6 +120,8 @@ node plugins/weather-gb/generate-art.mjs
   "later": { "status": "latt-regn", "text": "Lätt regn", "time": "23:00", "time_glyphs": [...], "temp": 1, ... },
   "slot": "1955",
   "riddle_url": ".../weather-gb/riddle/riddle.png?v=...",   // drawn riddle panel
+  "news_url":   ".../weather-gb/news/news.png?v=...",       // drawn Text-TV panel
+  "el_url":     ".../weather-gb/el/2130.png?v=...",         // electricity panel for this slot's quarter
   "food_today":    { "url": ".../weather-gb/food/food-1.png?v=...", "kind": "skolmat", ... },
   "food_tomorrow": { "url": ".../weather-gb/food/food-2.png?v=...", "kind": "hemmamat", ... }
 }

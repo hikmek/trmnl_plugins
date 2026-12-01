@@ -3,8 +3,11 @@
 // Top left, "nu": the current weather (next 0-120 min) as your hand-drawn
 // picture, the clock and temperature in handwritten digits, and your
 // handwritten name for it. Under it, "kommande": the next weather change
-// within 8 hours (time, picture, temperature, name). Top right: the daily
-// math riddles for kids (riddle.mjs). Bottom: school food / hemmamat (food.mjs).
+// within 8 hours (time, picture, temperature, name). Middle: the daily
+// math riddles for kids (riddle.mjs). Right: SVT Text-TV headlines
+// (news.mjs) over the SE3 electricity price - spot price for the hour and
+// the price for the current 15 minutes (el.mjs). Bottom: school food /
+// hemmamat (food.mjs).
 // All Game Boy pixel art; "nu"/"kommande" are made from your own
 // handwritten letters.
 //
@@ -24,7 +27,7 @@
 //   public/weather-gb/slots/0000.json ... 2359.json  <- TRMNL polls these
 //   public/weather-gb/data.json                      <- latest data
 // plus the static art (icons, labels, glyphs, headings) and the drawn
-// riddle panel and food band images.
+// riddle, news and electricity panels and the food band images.
 //
 // The weather is fetched at most every MIN_INTERVAL_MINUTES (15). Runs in
 // between republish the slot files from the last data.json, so nothing
@@ -37,6 +40,8 @@ import { createHash } from "node:crypto";
 import { fetchWithRetry } from "../../lib/http.mjs";
 import { buildFood } from "./food.mjs";
 import { riddlesFor, renderRiddles } from "./riddle.mjs";
+import { fetchNews, renderNews } from "./news.mjs";
+import { fetchEl, renderEl } from "./el.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.join(__dirname, "art");
@@ -419,6 +424,47 @@ async function publishRiddles(nowMs) {
   }
 }
 
+// News panel: one pixel image, re-drawn every run from the stored headlines.
+async function publishNews(news) {
+  try {
+    const at = news?.fetched_at ? new Date(news.fetched_at) : null;
+    const header = at
+      ? `${new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" }).format(at).replace(/\./g, "")} ${localHHMM(at.getTime())}`
+      : "";
+    const png = await renderNews(news, header);
+    const dir = path.join(PUBLIC_DIR, "news");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "news.png"), png);
+    return `${BASE_URL}/news/news.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`;
+  } catch (err) {
+    console.error(`weather-gb: news panel failed - leaving it out: ${err.message}`);
+    return null;
+  }
+}
+
+// Electricity panel: one image per quarter of the next 24 h (el/HHMM.png,
+// local time), so each slot file points at the quarter it will be shown in.
+// Returns Map(quarter start ms -> url).
+async function publishEl(el, nowMs) {
+  try {
+    const dir = path.join(PUBLIC_DIR, "el");
+    await mkdir(dir, { recursive: true });
+    const urls = new Map();
+    const q0 = Math.floor(nowMs / 900000) * 900000;
+    for (let i = 0; i < 96; i++) {
+      const q = q0 + i * 900000;
+      const name = localHHMM(q).replace(":", "");
+      const png = await renderEl(el, q, TIMEZONE);
+      await writeFile(path.join(dir, `${name}.png`), png);
+      urls.set(q, `${BASE_URL}/el/${name}.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`);
+    }
+    return urls;
+  } catch (err) {
+    console.error(`weather-gb: electricity panel failed - leaving it out: ${err.message}`);
+    return null;
+  }
+}
+
 async function getLiveData() {
   try {
     const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
@@ -461,6 +507,12 @@ async function main() {
       data = live;
     }
     if (weather) {
+      const news = await fetchNews();
+      console.log(`weather-gb: Text-TV ${news ? `${news.items.length} headlines` : "unavailable - keeping the last ones"}`);
+      const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(nowMs));
+      const tomorrowKey = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(Date.parse(`${todayKey}T12:00:00Z`) + 86400000));
+      const el = await fetchEl([todayKey, tomorrowKey]);
+      console.log(`weather-gb: elpris ${el ? `${el.prices.length} quarters` : "unavailable - keeping the last ones"}`);
       data = {
         plugin: "weather-gb",
         generated_at: new Date(nowMs).toISOString(),
@@ -478,6 +530,8 @@ async function main() {
               time_glyphs: timeGlyphs(localHHMM(weather.later.at)),
             }
           : null,
+        news: news ?? live?.news ?? null,
+        el: el ?? live?.el ?? null,
       };
     }
   }
@@ -489,13 +543,20 @@ async function main() {
   // the file name is UTC, because that's what TRMNL's "now" is.
   const food = await publishFood(nowMs);
   const riddleUrl = await publishRiddles(nowMs);
-  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, ...rest } = data;
-  Object.assign(rest, food, { riddle_url: riddleUrl });
+  const newsUrl = await publishNews(data.news);
+  const elUrls = await publishEl(data.el, nowMs);
+  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, el: _el, ...rest } = data;
+  Object.assign(rest, food, { riddle_url: riddleUrl, news_url: newsUrl });
+  const minuteNow = Math.floor(nowMs / 60000) * 60000;
+  const utcMidnight = Math.floor(nowMs / 86400000) * 86400000;
   const slotsDir = path.join(PUBLIC_DIR, "slots");
   await mkdir(slotsDir, { recursive: true });
   for (let m = 0; m < 24 * 60; m++) {
     const hhmm = `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
-    const slot = { ...rest, slot: hhmm };
+    // The moment this slot file will be shown: the next time it's this UTC minute.
+    let at = utcMidnight + m * 60000;
+    if (at < minuteNow) at += 86400000;
+    const slot = { ...rest, slot: hhmm, el_url: elUrls?.get(Math.floor(at / 900000) * 900000) ?? null };
     await writeFile(path.join(slotsDir, `${hhmm}.json`), JSON.stringify(slot));
   }
   console.log(`weather-gb: now ${data.now.status} ${data.now.temp}°, later ${data.later?.time} ${data.later?.status} ${data.later?.temp}° - wrote 1440 slot files`);
