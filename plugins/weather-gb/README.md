@@ -2,28 +2,37 @@
 
 TRMNL private plugin (Polling strategy), all Game Boy pixel art:
 
-- **Left - "nu":** the clock (your handwritten digits), the current weather for
-  the next 0-120 minutes as your hand-drawn picture, your handwritten name for
-  it underneath, and the temperature in handwritten digits.
-- **Middle:** a random drawing by the kids, changing every 15 minutes, never the
-  same drawing twice in a row.
-- **Right - "kommande":** the coming weather - the first hour within +3..+8 h
-  where the kind of weather changes (dry / rain / sleet / snow / fog), e.g.
-  "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
+- **Top left - "nu":** the current weather for the next 0-120 minutes as your
+  hand-drawn picture; next to it the heading, the clock and the temperature in
+  your handwritten digits, and your handwritten name for the weather.
+- **Under it - "kommande":** the coming weather - the first hour within
+  +3..+8 h where the kind of weather changes (dry / rain / sleet / snow /
+  fog), e.g. "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
 - The headings "nu" and "kommande" are put together from your own handwritten
   letters on the label sheets (see `HEADINGS` in `generate-art.mjs`).
+- **Top right - Dagens mattegåta:** two Swedish math riddles a day for
+  kids 8-12, made by `riddle.mjs`: "Lätt" (about 8-10: + and - stories,
+  multiplication, sharing equally, change from a bill, x + 17 = 42, order
+  of operations) and "Klurig" (about 10-12: think-of-a-number, 3x + 5 = 26,
+  pizza slices, shopping with change, parentheses, a story with all four
+  operations, a missing number in a box). The numbers are seeded by the date,
+  so the riddles stay the same all day and change at midnight; the riddle
+  types rotate so no two days in a row are alike. Every answer is checked to
+  be a whole number. Yesterday's answers are shown at the bottom of the panel.
+  Notation as in Swedish schools: · for times, / for division.
 - **Food band (bottom):** "Idag" and "Imorgon" - the school's vegetarian
   lunch on school days, the family's hemmamat on weekend days:
   Mon-Thu skolmat + skolmat, Fri skolmat + hemmamat (lördag), Sat hemmamat +
   hemmamat, Sun hemmamat + skolmat (måndag). Data from the lunch-lerum
   ("Matn") plugin, incl. its per-word food icons. Drawn by `food.mjs` as two
-  ready-made pixel images in a bitmap pixel font (GNU Unifont 8x16, SIL OFL,
-  subset in `font/unifont-8x16.json`), rebuilt on every run.
+  ready-made pixel images, rebuilt on every run.
+- Riddle and food text use a bitmap pixel font (GNU Unifont 8x16, SIL OFL,
+  subset in `font/unifont-8x16.json`, drawn by `pixeltext.mjs`).
 - **Title bar:** Gråbo, how many weather sources answered, and when the data was
   last updated.
 
-Quadrant view: "nu" on the left, "kommande" on the right (no kids' drawing,
-no food band - too little room).
+Quadrant view: "nu" on the left, "kommande" on the right (no riddles or food
+band - too little room).
 
 ## Weather sources (voted)
 
@@ -79,20 +88,12 @@ workflow is late - same trick as the pictures plugin.
 | Script | Makes | From |
 |---|---|---|
 | `generate-art.mjs` | `art/icons/*`, `art/labels/*`, `art/glyphs/*`, `art/headings/*`, `art/statuses.json` | your sheets in `art/source/` + the clock digits from `plugins/pictures/digits` |
-| `generate-kids.mjs` | `kids/kid-1.png` ... | phone photos in `kids/source/` (not in git) |
 
 Run them by hand when the drawings change:
 
 ```powershell
 node plugins/weather-gb/generate-art.mjs
-node plugins/weather-gb/generate-kids.mjs
 ```
-
-**Adding a kids' drawing:** put the photo in `kids/source/` and add a line to
-`DRAWINGS` in `generate-kids.mjs` with a crop box (just the drawing), `turn` if
-it was drawn sideways, `erase` boxes for anything to blank out (names,
-writing), and `mode`: `"line"` for pen/marker drawings, `"tone"` for coloured
-pictures. Everything comes out pure black and white.
 
 ## Data (`slots/HHMM.json`)
 
@@ -106,8 +107,9 @@ pictures. Everything comes out pure black and white.
   "now":   { "status": "halvklart", "text": "Halvklart", "icon_url": "...", "label_url": "...", "temp": -1, "temp_glyphs": ["...minus.png", "...1.png", "...degree.png"] },
   "later": { "status": "latt-regn", "text": "Lätt regn", "time": "23:00", "time_glyphs": [...], "temp": 1, ... },
   "slot": "1955",
-  "kid_side": "left",           // left | right | none
-  "kid_url": ".../weather-gb/kids/kid-2.png"
+  "riddle_url": ".../weather-gb/riddle/riddle.png?v=...",   // drawn riddle panel
+  "food_today":    { "url": ".../weather-gb/food/food-1.png?v=...", "kind": "skolmat", ... },
+  "food_tomorrow": { "url": ".../weather-gb/food/food-2.png?v=...", "kind": "hemmamat", ... }
 }
 ```
 

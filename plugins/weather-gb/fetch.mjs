@@ -1,11 +1,12 @@
 // TRMNL Plugin #7: Game Boy weather for Gråbo
 //
-// Left, "nu": the clock (handwritten digits), the current weather (next
-// 0-120 min) as your hand-drawn picture with your handwritten name under
-// it, and the temperature in handwritten digits. Middle: a random drawing
-// by the kids (changes every 15 min). Right, "kommande": the next weather
-// change within 8 hours (time, picture, name, temperature). All Game Boy
-// pixel art; "nu"/"kommande" are made from your own handwritten letters.
+// Top left, "nu": the current weather (next 0-120 min) as your hand-drawn
+// picture, the clock and temperature in handwritten digits, and your
+// handwritten name for it. Under it, "kommande": the next weather change
+// within 8 hours (time, picture, temperature, name). Top right: the daily
+// math riddles for kids (riddle.mjs). Bottom: school food / hemmamat (food.mjs).
+// All Game Boy pixel art; "nu"/"kommande" are made from your own
+// handwritten letters.
 //
 // Weather = a vote between every source that answers (each is optional):
 //   - MET Norway nowcast        (radar-based, right now)        api.met.no
@@ -21,8 +22,9 @@
 // Output (like the pictures plugin, so the clock redraws every refresh even
 // when GitHub delays this workflow):
 //   public/weather-gb/slots/0000.json ... 2359.json  <- TRMNL polls these
-//   public/weather-gb/data.json                      <- latest data (+ kid schedule)
-// plus the static art (icons, labels, glyphs, kids).
+//   public/weather-gb/data.json                      <- latest data
+// plus the static art (icons, labels, glyphs, headings) and the drawn
+// riddle panel and food band images.
 //
 // The weather is fetched at most every MIN_INTERVAL_MINUTES (15). Runs in
 // between republish the slot files from the last data.json, so nothing
@@ -34,10 +36,10 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { fetchWithRetry } from "../../lib/http.mjs";
 import { buildFood } from "./food.mjs";
+import { riddlesFor, renderRiddles } from "./riddle.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.join(__dirname, "art");
-const KIDS_DIR = path.join(__dirname, "kids");
 const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "weather-gb");
 const OUTPUT_PATH = path.join(PUBLIC_DIR, "data.json");
 
@@ -55,7 +57,6 @@ const MIN_INTERVAL_MINUTES = 14; // ~every 15 min (a bit under to absorb schedul
 const NOW_WINDOW_HOURS = 2; // "current weather" = the next 0-120 minutes
 const LATER_FROM_HOURS = 3; // the "coming weather" side looks at +3h ...
 const LATER_TO_HOURS = 8; // ... to +8h
-const SLOT_MINUTES = 15; // kid picture + side change every 15 minutes
 const OPEN_METEO_MODELS = {
   ecmwf_ifs025: "ECMWF",
   icon_seamless: "DWD ICON",
@@ -397,6 +398,27 @@ async function publishFood(nowMs) {
   }
 }
 
+// Riddle panel: today's two riddles + yesterday's answers, re-drawn every
+// run (it changes at midnight Stockholm time).
+async function publishRiddles(nowMs) {
+  try {
+    const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms)); // YYYY-MM-DD
+    const today = dayKey(nowMs);
+    const yesterday = dayKey(Date.parse(`${today}T12:00:00Z`) - 86400000);
+    const header = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE, weekday: "short", day: "numeric", month: "short" })
+      .format(new Date(nowMs))
+      .replace(/\./g, "");
+    const png = await renderRiddles(riddlesFor(today), riddlesFor(yesterday), header);
+    const dir = path.join(PUBLIC_DIR, "riddle");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "riddle.png"), png);
+    return `${BASE_URL}/riddle/riddle.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`;
+  } catch (err) {
+    console.error(`weather-gb: riddle panel failed - leaving it out: ${err.message}`);
+    return null;
+  }
+}
+
 async function getLiveData() {
   try {
     const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
@@ -415,7 +437,6 @@ async function main() {
   await copyDir(path.join(ART_DIR, "labels"), path.join(PUBLIC_DIR, "labels"), isPng);
   await copyDir(path.join(ART_DIR, "glyphs"), path.join(PUBLIC_DIR, "glyphs"), isPng);
   await copyDir(path.join(ART_DIR, "headings"), path.join(PUBLIC_DIR, "headings"), isPng);
-  const kids = await copyDir(KIDS_DIR, path.join(PUBLIC_DIR, "kids"), (f) => /^kid-\d+\.png$/.test(f));
   STATUS_TEXT = Object.fromEntries(
     Object.entries(JSON.parse(await readFile(path.join(ART_DIR, "statuses.json"), "utf8"))).map(([k, v]) => [k, v.text]),
   );
@@ -440,18 +461,6 @@ async function main() {
       data = live;
     }
     if (weather) {
-      // A random kid drawing for every 15-minute block of the day (the side
-      // is kept in the data for older templates; the current ones always
-      // show the drawing in the middle),
-      // re-shuffled at every weather update; never the same drawing twice
-      // in a row.
-      const blocks = [];
-      for (let b = 0; b < (24 * 60) / SLOT_MINUTES; b++) {
-        const others = kids.filter((k) => k !== blocks[b - 1]?.file);
-        const pool = others.length ? others : kids;
-        const file = pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
-        blocks.push({ file, side: Math.random() < 0.5 ? "left" : "right" });
-      }
       data = {
         plugin: "weather-gb",
         generated_at: new Date(nowMs).toISOString(),
@@ -469,7 +478,6 @@ async function main() {
               time_glyphs: timeGlyphs(localHHMM(weather.later.at)),
             }
           : null,
-        kid_blocks: blocks,
       };
     }
   }
@@ -480,19 +488,14 @@ async function main() {
   // One file per minute (see the pictures plugin for why): the minute in
   // the file name is UTC, because that's what TRMNL's "now" is.
   const food = await publishFood(nowMs);
-  const { kid_blocks: blocks = [], food_today: _ft, food_tomorrow: _fm, ...rest } = data;
-  Object.assign(rest, food);
+  const riddleUrl = await publishRiddles(nowMs);
+  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, ...rest } = data;
+  Object.assign(rest, food, { riddle_url: riddleUrl });
   const slotsDir = path.join(PUBLIC_DIR, "slots");
   await mkdir(slotsDir, { recursive: true });
   for (let m = 0; m < 24 * 60; m++) {
     const hhmm = `${String(Math.floor(m / 60)).padStart(2, "0")}${String(m % 60).padStart(2, "0")}`;
-    const block = blocks[Math.floor(m / SLOT_MINUTES)];
-    const slot = {
-      ...rest,
-      slot: hhmm,
-      kid_side: block?.file ? block.side : "none",
-      kid_url: block?.file ? `${BASE_URL}/kids/${block.file}` : null,
-    };
+    const slot = { ...rest, slot: hhmm };
     await writeFile(path.join(slotsDir, `${hhmm}.json`), JSON.stringify(slot));
   }
   console.log(`weather-gb: now ${data.now.status} ${data.now.temp}°, later ${data.later?.time} ${data.later?.status} ${data.later?.temp}° - wrote 1440 slot files`);

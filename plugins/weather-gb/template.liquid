@@ -3,15 +3,14 @@
   weather-gb plugin. Polling URL (exactly like this):
     https://hikmek.github.io/trmnl_plugins/weather-gb/slots/{{ "now" | date: "%H%M" }}.json
 
-  Left, "nu": clock, current weather picture (next 0-120 min), handwritten
-  name, temperature. Middle: a kids' drawing (changes every 15 min).
-  Right, "kommande": time, picture, name, temperature of the coming weather.
-  Bottom band: food idag + imorgon (skolmat on school days, hemmamat on
-  weekend days) - two ready-made pixel images, shown 1:1.
-  The headings "nu" / "kommande" are made from your own handwritten letters.
+  Top left, "nu": weather picture (next 0-120 min) | heading, clock +
+  temperature, handwritten name.  Under it, "kommande": the same for the
+  coming weather (forecast time instead of the clock).
+  Top right: dagens mattegåta (one ready-made pixel image, 1:1).
+  Bottom: food idag + imorgon (skolmat / hemmamat, ready-made images, 1:1).
 
-  All art is Game Boy pixel art saved at 3x; every column is shown at
-  zoom 2/3 so each Game Boy pixel is an exact 2x2 block on screen.
+  The weather art is saved at 3x and shown at zoom 2/3, so every Game Boy
+  pixel is an exact 2x2 block on screen.
 {%- endcomment -%}
 
 {%- assign utc_offset = trmnl.user.utc_offset | default: 3600 -%}
@@ -24,50 +23,63 @@
 {%- if gen_day == now_day -%}{%- assign gen_when = "idag" -%}{%- else -%}{%- assign gen_when = gen_local | date: "%-d/%-m" -%}{%- endif -%}
 
 <style>
-  .gb-col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; zoom: 0.6667; width: 360px; flex: none; }
-  .gb-col img { display: block; image-rendering: pixelated; }
-  .gb-row { display: flex; align-items: flex-end; justify-content: center; }
-  .gb-main { flex: 1; min-height: 0; display: flex; justify-content: space-around; align-items: center; }
+  .gb-main { flex: 1; min-height: 0; display: flex; justify-content: space-between; align-items: flex-start; }
+  .gb-left { display: flex; flex-direction: column; justify-content: space-around; height: 100%; }
+  .gb-block { zoom: 0.6667; display: flex; align-items: center; gap: 12px; width: 712px; }
+  .gb-pic { width: 210px; flex: none; display: flex; justify-content: center; }
+  .gb-info { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .gb-row { display: flex; align-items: flex-end; }
+  .gb-gap { width: 12px; }
+  .gb-temp { display: flex; align-items: flex-end; border: 3px solid black; padding: 6px; }
+  .gb-main img, .gb-food img { display: block; image-rendering: pixelated; }
   .gb-food { flex: none; display: flex; justify-content: space-between; padding-top: 6px; border-top: 2px solid black; }
-  .gb-food img { display: block; image-rendering: pixelated; }
 </style>
 
 <div class="layout layout--col" style="gap: 6px; align-items: stretch;">
-<div class="gb-main">
-  <div class="gb-col">
-    <img src="{{ heading_now_url }}">
-    <div class="gb-row">
-      <img src="{{ digits_url }}/{{ hhmm | slice: 0 }}.png">
-      <img src="{{ digits_url }}/{{ hhmm | slice: 1 }}.png">
-      <img src="{{ digits_url }}/colon.png">
-      <img src="{{ digits_url }}/{{ hhmm | slice: 2 }}.png">
-      <img src="{{ digits_url }}/{{ hhmm | slice: 3 }}.png">
+  <div class="gb-main">
+    <div class="gb-left">
+      <div class="gb-block">
+        <div class="gb-pic"><img src="{{ now.icon_url }}"></div>
+        <div class="gb-info">
+          <img src="{{ heading_now_url }}">
+          <div class="gb-row">
+            <img src="{{ digits_url }}/{{ hhmm | slice: 0 }}.png">
+            <img src="{{ digits_url }}/{{ hhmm | slice: 1 }}.png">
+            <img src="{{ digits_url }}/colon.png">
+            <img src="{{ digits_url }}/{{ hhmm | slice: 2 }}.png">
+            <img src="{{ digits_url }}/{{ hhmm | slice: 3 }}.png">
+            <div class="gb-gap"></div>
+            <div class="gb-temp">{% for g in now.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+          </div>
+          <img src="{{ now.label_url }}">
+        </div>
+      </div>
+
+      {%- if later -%}
+      <div class="gb-block">
+        <div class="gb-pic"><img src="{{ later.icon_url }}"></div>
+        <div class="gb-info">
+          <img src="{{ heading_later_url }}">
+          <div class="gb-row">
+            {% for g in later.time_glyphs %}<img src="{{ g }}">{% endfor %}
+            <div class="gb-gap"></div>
+            <div class="gb-temp">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+          </div>
+          <img src="{{ later.label_url }}">
+        </div>
+      </div>
+      {%- endif -%}
     </div>
-    <img src="{{ now.icon_url }}">
-    <img src="{{ now.label_url }}">
-    <div class="gb-row">{% for g in now.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+
+    {%- if riddle_url -%}<img src="{{ riddle_url }}">{%- endif -%}
   </div>
 
-  {%- if kid_url -%}
-  <div class="gb-col"><img src="{{ kid_url }}"></div>
-  {%- endif -%}
-
-  {%- if later -%}
-  <div class="gb-col">
-    <img src="{{ heading_later_url }}">
-    <div class="gb-row">{% for g in later.time_glyphs %}<img src="{{ g }}">{% endfor %}</div>
-    <img src="{{ later.icon_url }}">
-    <img src="{{ later.label_url }}">
-    <div class="gb-row">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
+  {%- if food_today or food_tomorrow -%}
+  <div class="gb-food">
+    {%- if food_today -%}<img src="{{ food_today.url }}">{%- endif -%}
+    {%- if food_tomorrow -%}<img src="{{ food_tomorrow.url }}">{%- endif -%}
   </div>
   {%- endif -%}
-</div>
-{%- if food_today or food_tomorrow -%}
-<div class="gb-food">
-  {%- if food_today -%}<img src="{{ food_today.url }}">{%- endif -%}
-  {%- if food_tomorrow -%}<img src="{{ food_tomorrow.url }}">{%- endif -%}
-</div>
-{%- endif -%}
 </div>
 
 <div class="title_bar">
