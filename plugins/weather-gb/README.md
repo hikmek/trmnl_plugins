@@ -12,10 +12,18 @@ TRMNL private plugin (Polling strategy), all Game Boy pixel art:
   "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
 - The headings "nu" and "kommande" are put together from your own handwritten
   letters on the label sheets (see `HEADINGS` in `generate-art.mjs`).
+- **Food band (bottom):** "Idag" and "Imorgon" - the school's vegetarian
+  lunch on school days, the family's hemmamat on weekend days:
+  Mon-Thu skolmat + skolmat, Fri skolmat + hemmamat (lördag), Sat hemmamat +
+  hemmamat, Sun hemmamat + skolmat (måndag). Data from the lunch-lerum
+  ("Matn") plugin, incl. its per-word food icons. Drawn by `food.mjs` as two
+  ready-made pixel images in a bitmap pixel font (GNU Unifont 8x16, SIL OFL,
+  subset in `font/unifont-8x16.json`), rebuilt on every run.
 - **Title bar:** Gråbo, how many weather sources answered, and when the data was
   last updated.
 
-Quadrant view: "nu" on the left, "kommande" on the right (no kids' drawing).
+Quadrant view: "nu" on the left, "kommande" on the right (no kids' drawing,
+no food band - too little room).
 
 ## Weather sources (voted)
 

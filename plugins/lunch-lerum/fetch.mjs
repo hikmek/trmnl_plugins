@@ -488,7 +488,8 @@ async function main() {
   // Also refetches when the published data was made with an older icon set
   // (ICON_SET below) - so new icons/rules show up right away instead of the
   // next day. Bump ICON_SET whenever icons or WORD_ICON_RULES change.
-  if (await shouldSkipDailyFetch(LIVE_DATA_URL, (json) => (json.icon_set === ICON_SET ? json.today?.date : null), TIMEZONE)) {
+  // (school_days check: refetch once if the published data predates that field)
+  if (await shouldSkipDailyFetch(LIVE_DATA_URL, (json) => (json.icon_set === ICON_SET && json.school_days ? json.today?.date : null), TIMEZONE)) {
     console.log("Skipping lunch-lerum fetch - already have today's menu published");
     return;
   }
@@ -541,6 +542,11 @@ async function main() {
   const upcoming =
     todayIndex >= 0 ? days.slice(todayIndex + 1, todayIndex + 1 + LOOKAHEAD_DAYS) : [];
 
+  // The next school days from today on (today included if it is one) -
+  // also on weekends, when `upcoming` is empty. Used by the weather-gb
+  // plugin's food band ("Sunday: hemmamat today, skolmat tomorrow").
+  const schoolDays = days.filter((d) => d.date >= todayKey).slice(0, LOOKAHEAD_DAYS + 2);
+
   const output = {
     plugin: "lunch-lerum",
     icon_set: ICON_SET,
@@ -550,6 +556,7 @@ async function main() {
     updated_display: formatUpdatedDayDate(Date.now(), TIMEZONE),
     today,
     upcoming,
+    school_days: schoolDays,
   };
 
   await mkdir(path.dirname(OUTPUT_PATH), { recursive: true });

@@ -6,6 +6,8 @@
   Left, "nu": clock, current weather picture (next 0-120 min), handwritten
   name, temperature. Middle: a kids' drawing (changes every 15 min).
   Right, "kommande": time, picture, name, temperature of the coming weather.
+  Bottom band: food idag + imorgon (skolmat on school days, hemmamat on
+  weekend days) - two ready-made pixel images, shown 1:1.
   The headings "nu" / "kommande" are made from your own handwritten letters.
 
   All art is Game Boy pixel art saved at 3x; every column is shown at
@@ -22,12 +24,16 @@
 {%- if gen_day == now_day -%}{%- assign gen_when = "idag" -%}{%- else -%}{%- assign gen_when = gen_local | date: "%-d/%-m" -%}{%- endif -%}
 
 <style>
-  .gb-col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; zoom: 0.6667; width: 360px; flex: none; }
+  .gb-col { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; zoom: 0.6667; width: 360px; flex: none; }
   .gb-col img { display: block; image-rendering: pixelated; }
   .gb-row { display: flex; align-items: flex-end; justify-content: center; }
+  .gb-main { flex: 1; min-height: 0; display: flex; justify-content: space-around; align-items: center; }
+  .gb-food { flex: none; display: flex; justify-content: space-between; padding-top: 6px; border-top: 2px solid black; }
+  .gb-food img { display: block; image-rendering: pixelated; }
 </style>
 
-<div class="layout layout--row" style="justify-content: space-around; align-items: center;">
+<div class="layout layout--col" style="gap: 6px; align-items: stretch;">
+<div class="gb-main">
   <div class="gb-col">
     <img src="{{ heading_now_url }}">
     <div class="gb-row">
@@ -55,6 +61,13 @@
     <div class="gb-row">{% for g in later.temp_glyphs %}<img src="{{ g }}">{% endfor %}</div>
   </div>
   {%- endif -%}
+</div>
+{%- if food_today or food_tomorrow -%}
+<div class="gb-food">
+  {%- if food_today -%}<img src="{{ food_today.url }}">{%- endif -%}
+  {%- if food_tomorrow -%}<img src="{{ food_tomorrow.url }}">{%- endif -%}
+</div>
+{%- endif -%}
 </div>
 
 <div class="title_bar">

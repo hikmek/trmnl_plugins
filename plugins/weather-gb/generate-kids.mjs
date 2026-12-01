@@ -34,7 +34,7 @@ const KIDS_DIR = path.join(__dirname, "kids");
 const SOURCE_DIR = path.join(KIDS_DIR, "source");
 
 const MAX_W = 120; // Game Boy pixels (x3 = 360 px file, shown at 2/3 = 240 px)
-const MAX_H = 190;
+const MAX_H = 160; // keeps the drawing clear of the food band
 const SCALE = 3;
 const LINE_WORK = 4; // line mode works at 4x the final grid before pooling
 const BAYER4 = [

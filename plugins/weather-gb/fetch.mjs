@@ -31,7 +31,9 @@
 import { readdir, writeFile, mkdir, copyFile, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { fetchWithRetry } from "../../lib/http.mjs";
+import { buildFood } from "./food.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.join(__dirname, "art");
@@ -44,6 +46,11 @@ const TIMEZONE = "Europe/Stockholm";
 const USER_AGENT = "trmnl-plugins-hikmek/1.0 github.com/hikmek/trmnl_plugins";
 const BASE_URL = "https://hikmek.github.io/trmnl_plugins/weather-gb";
 const LIVE_DATA_URL = `${BASE_URL}/data.json`;
+// The school food / hemmamat comes from the lunch-lerum ("Matn") plugin:
+// its freshly written file from this same workflow run if there is one,
+// otherwise its published copy.
+const LUNCH_LOCAL = path.join(__dirname, "..", "..", "public", "lunch-lerum", "data.json");
+const LUNCH_LIVE_URL = "https://hikmek.github.io/trmnl_plugins/lunch-lerum/data.json";
 const MIN_INTERVAL_MINUTES = 14; // ~every 15 min (a bit under to absorb schedule jitter)
 const NOW_WINDOW_HOURS = 2; // "current weather" = the next 0-120 minutes
 const LATER_FROM_HOURS = 3; // the "coming weather" side looks at +3h ...
@@ -354,6 +361,42 @@ async function copyDir(from, to, filter) {
   return files.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 
+async function getLunchData() {
+  try {
+    return JSON.parse(await readFile(LUNCH_LOCAL, "utf8"));
+  } catch {
+    try {
+      const res = await fetch(LUNCH_LIVE_URL, { signal: AbortSignal.timeout(10000) });
+      return res.ok ? await res.json() : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+// Food band: two pixel images (idag / imorgon), rebuilt on every run so
+// the day rolls over within ~15 min of midnight. ?v= changes whenever the
+// picture does, so nothing gets stuck in a cache.
+async function publishFood(nowMs) {
+  try {
+    const slots = await buildFood(await getLunchData(), nowMs);
+    const dir = path.join(PUBLIC_DIR, "food");
+    await mkdir(dir, { recursive: true });
+    const out = {};
+    for (const [i, slot] of slots.entries()) {
+      const name = `food-${i + 1}.png`;
+      await writeFile(path.join(dir, name), slot.png);
+      const v = createHash("md5").update(slot.png).digest("hex").slice(0, 8);
+      out[i === 0 ? "food_today" : "food_tomorrow"] = { url: `${BASE_URL}/food/${name}?v=${v}`, kind: slot.kind, date: slot.date, heading: slot.heading };
+    }
+    console.log(`weather-gb: food band ${slots.map((s) => `${s.date} ${s.kind}`).join(", ")}`);
+    return out;
+  } catch (err) {
+    console.error(`weather-gb: food band failed - leaving it out: ${err.message}`);
+    return {};
+  }
+}
+
 async function getLiveData() {
   try {
     const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
@@ -436,7 +479,9 @@ async function main() {
 
   // One file per minute (see the pictures plugin for why): the minute in
   // the file name is UTC, because that's what TRMNL's "now" is.
-  const { kid_blocks: blocks = [], ...rest } = data;
+  const food = await publishFood(nowMs);
+  const { kid_blocks: blocks = [], food_today: _ft, food_tomorrow: _fm, ...rest } = data;
+  Object.assign(rest, food);
   const slotsDir = path.join(PUBLIC_DIR, "slots");
   await mkdir(slotsDir, { recursive: true });
   for (let m = 0; m < 24 * 60; m++) {

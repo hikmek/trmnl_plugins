@@ -39,9 +39,9 @@ const INK = 128; // sheet pixel darker than this = pen
 // Sheet pixels per Game Boy pixel, pen coverage needed, and 1-pixel thinning
 // - separately for pictures and handwriting (letters need finer pixels to
 // stay readable, and thinning eats small letters and snowflakes).
-const ICON = { cell: 4, coverage: 0.3, thin: false };
+const ICON = { cell: 5, coverage: 0.3, thin: false };
 const LABEL = { cell: 4, coverage: 0.25, thin: false };
-const HEADING = { cell: 2.5, coverage: 0.3, thin: false }; // "nu" / "kommande": bigger than the labels
+const HEADING = { cell: 3, coverage: 0.3, thin: false }; // "nu" / "kommande": bigger than the labels
 const PAD = 1; // white Game Boy pixels around each cut-out
 
 // Where everything is on the sheets: [x0, x1, y0, y1] in sheet pixels.

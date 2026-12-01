@@ -2,8 +2,8 @@
   "klart": {
     "text": "Klart",
     "icon": {
-      "width": 204,
-      "height": 195
+      "width": 165,
+      "height": 159
     },
     "label": {
       "width": 114,
@@ -13,8 +13,8 @@
   "mest-klart": {
     "text": "Mest klart",
     "icon": {
-      "width": 156,
-      "height": 159
+      "width": 126,
+      "height": 129
     },
     "label": {
       "width": 210,
@@ -24,8 +24,8 @@
   "halvklart": {
     "text": "Halvklart",
     "icon": {
-      "width": 198,
-      "height": 165
+      "width": 162,
+      "height": 132
     },
     "label": {
       "width": 207,
@@ -35,8 +35,8 @@
   "mycket-moln-sol": {
     "text": "Mycket moln",
     "icon": {
-      "width": 216,
-      "height": 186
+      "width": 174,
+      "height": 150
     },
     "label": {
       "width": 252,
@@ -46,8 +46,8 @@
   "mycket-moln": {
     "text": "Mycket moln",
     "icon": {
-      "width": 174,
-      "height": 150
+      "width": 141,
+      "height": 123
     },
     "label": {
       "width": 204,
@@ -57,8 +57,8 @@
   "dimma": {
     "text": "Dimma",
     "icon": {
-      "width": 189,
-      "height": 141
+      "width": 153,
+      "height": 114
     },
     "label": {
       "width": 144,
@@ -68,8 +68,8 @@
   "latt-regnskur": {
     "text": "Lätt regnskur",
     "icon": {
-      "width": 171,
-      "height": 228
+      "width": 138,
+      "height": 183
     },
     "label": {
       "width": 249,
@@ -79,8 +79,8 @@
   "regnskur": {
     "text": "Regnskur",
     "icon": {
-      "width": 153,
-      "height": 189
+      "width": 123,
+      "height": 153
     },
     "label": {
       "width": 207,
@@ -90,8 +90,8 @@
   "kraftig-regnskur": {
     "text": "Kraftig regnskur",
     "icon": {
-      "width": 150,
-      "height": 165
+      "width": 120,
+      "height": 132
     },
     "label": {
       "width": 282,
@@ -101,8 +101,8 @@
   "askskur": {
     "text": "Åskskur",
     "icon": {
-      "width": 204,
-      "height": 219
+      "width": 165,
+      "height": 177
     },
     "label": {
       "width": 171,
@@ -112,8 +112,8 @@
   "latt-by-regn-sno": {
     "text": "Lätt by av regn och snö",
     "icon": {
-      "width": 165,
-      "height": 228
+      "width": 132,
+      "height": 183
     },
     "label": {
       "width": 297,
@@ -123,8 +123,8 @@
   "by-regn-sno": {
     "text": "By av regn och snö",
     "icon": {
-      "width": 225,
-      "height": 189
+      "width": 183,
+      "height": 153
     },
     "label": {
       "width": 231,
@@ -134,8 +134,8 @@
   "kraftig-by-sno-regn": {
     "text": "Kraftig by av snö och regn",
     "icon": {
-      "width": 258,
-      "height": 216
+      "width": 210,
+      "height": 174
     },
     "label": {
       "width": 279,
@@ -145,8 +145,8 @@
   "latt-snoby": {
     "text": "Lätt snöby",
     "icon": {
-      "width": 165,
-      "height": 222
+      "width": 135,
+      "height": 180
     },
     "label": {
       "width": 210,
@@ -156,8 +156,8 @@
   "snoby": {
     "text": "Snöby",
     "icon": {
-      "width": 171,
-      "height": 198
+      "width": 138,
+      "height": 159
     },
     "label": {
       "width": 117,
@@ -167,8 +167,8 @@
   "kraftig-snoby": {
     "text": "Kraftig snöby",
     "icon": {
-      "width": 213,
-      "height": 207
+      "width": 171,
+      "height": 165
     },
     "label": {
       "width": 252,
@@ -178,8 +178,8 @@
   "latt-regn": {
     "text": "Lätt regn",
     "icon": {
-      "width": 117,
-      "height": 159
+      "width": 96,
+      "height": 129
     },
     "label": {
       "width": 213,
@@ -189,8 +189,8 @@
   "regn": {
     "text": "Regn",
     "icon": {
-      "width": 147,
-      "height": 195
+      "width": 120,
+      "height": 156
     },
     "label": {
       "width": 132,
@@ -200,8 +200,8 @@
   "kraftigt-regn": {
     "text": "Kraftigt regn",
     "icon": {
-      "width": 252,
-      "height": 189
+      "width": 204,
+      "height": 153
     },
     "label": {
       "width": 294,
@@ -211,8 +211,8 @@
   "regn-med-aska": {
     "text": "Regn med åska",
     "icon": {
-      "width": 204,
-      "height": 255
+      "width": 165,
+      "height": 204
     },
     "label": {
       "width": 216,
@@ -222,8 +222,8 @@
   "latt-snoblandat-regn": {
     "text": "Lätt snöblandat regn",
     "icon": {
-      "width": 135,
-      "height": 201
+      "width": 111,
+      "height": 162
     },
     "label": {
       "width": 324,
@@ -233,8 +233,8 @@
   "snoblandat-regn": {
     "text": "Snöblandat regn",
     "icon": {
-      "width": 171,
-      "height": 201
+      "width": 138,
+      "height": 162
     },
     "label": {
       "width": 246,
@@ -244,8 +244,8 @@
   "kraftigt-snoblandat-regn": {
     "text": "Kraftigt snöblandat regn",
     "icon": {
-      "width": 213,
-      "height": 210
+      "width": 174,
+      "height": 168
     },
     "label": {
       "width": 351,
@@ -255,8 +255,8 @@
   "latt-snofall": {
     "text": "Lätt snöfall",
     "icon": {
-      "width": 132,
-      "height": 165
+      "width": 108,
+      "height": 132
     },
     "label": {
       "width": 249,
@@ -266,8 +266,8 @@
   "snofall": {
     "text": "Snöfall",
     "icon": {
-      "width": 141,
-      "height": 183
+      "width": 114,
+      "height": 147
     },
     "label": {
       "width": 162,
@@ -277,8 +277,8 @@
   "ymnigt-snofall": {
     "text": "Ymnigt snöfall",
     "icon": {
-      "width": 234,
-      "height": 201
+      "width": 189,
+      "height": 162
     },
     "label": {
       "width": 261,
