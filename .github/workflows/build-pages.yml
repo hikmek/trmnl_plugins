@@ -122,10 +122,17 @@ jobs:
         continue-on-error: true
         run: node plugins/weather-gb/fetch.mjs
 
+      # --- Plugin #8: news-gb (Swedish news headlines from SR, SVT, GP, SvD,
+      #     DI, VK, DD, DN and Aftonbladet RSS feeds, drawn as one Game Boy
+      #     style picture; refreshed on every run) ---
+      - name: Fetch news-gb data
+        continue-on-error: true
+        run: node plugins/news-gb/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin8 data
+      # - name: Fetch plugin9 data
       #   continue-on-error: true
-      #   run: node plugins/plugin8/fetch.mjs
+      #   run: node plugins/plugin9/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -162,7 +169,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -186,6 +193,7 @@ jobs:
             <li><a href="broforce/data.json">broforce/data.json</a></li>
             <li><a href="pictures/data.json">pictures/data.json</a></li>
             <li><a href="weather-gb/data.json">weather-gb/data.json</a></li>
+            <li><a href="news-gb/data.json">news-gb/data.json</a></li>
           </ul>
           </body></html>
           EOF

@@ -19,6 +19,8 @@ export async function loadFont() {
 }
 
 const glyph = (ch) => font.glyphs[ch] ?? font.glyphs["?"];
+// True if the font has this character (call after loadFont()).
+export const hasGlyph = (ch) => Boolean(font?.glyphs[ch]);
 
 export function textWidth(text, bold = false) {
   let w = 0;
