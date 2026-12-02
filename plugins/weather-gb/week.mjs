@@ -19,11 +19,12 @@ import { loadFont, createCanvas, drawText, fillRect, setPixel, textWidth, toPng,
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART = path.join(__dirname, "art");
 
-export const WEEK_W = 776;
-export const WEEK_H = 424;
-const HEADER_H = 18;
-const ROW_H = Math.floor((WEEK_H - HEADER_H) / 7); // 58
-const COL = { day: 4, icon: 150, label: 228, temp: 356, rain: 590, wind: 704 };
+// Sized for TRMNL X (1040x780 screen; the plugin area is about 990x700).
+export const WEEK_W = 980;
+export const WEEK_H = 680;
+const HEADER_H = 24;
+const ROW_H = Math.floor((WEEK_H - HEADER_H) / 7); // 93
+const COL = { day: 4, icon: 206, label: 306, temp: 556, rain: 796, wind: 900 };
 const WEEKDAYS = ["Söndag", "Måndag", "Tisdag", "Onsdag", "Torsdag", "Fredag", "Lördag"];
 const MONTHS = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
@@ -52,16 +53,17 @@ function put(c, art, x, y) {
   for (let yy = 0; yy < art.h; yy++) for (let xx = 0; xx < art.w; xx++) if (art.bmp[yy * art.w + xx]) setPixel(c, x + xx, y + yy);
 }
 
-// Text doubled to 2x2 blocks (chunky Game Boy text, 32 px tall).
-function drawText2(c, x, y, text, { bold = false } = {}) {
+// Text blown up to n x n blocks (chunky Game Boy text, 16n px tall).
+function drawTextN(c, n, x, y, text, { bold = false, v = 1 } = {}) {
   const w = textWidth(text, bold);
   const tmp = createCanvas(w, LINE_H);
   drawText(tmp, 0, 0, text, { bold });
   for (let yy = 0; yy < LINE_H; yy++)
     for (let xx = 0; xx < w; xx++)
-      if (tmp.px[yy * w + xx]) for (let d = 0; d < 4; d++) setPixel(c, x + xx * 2 + (d & 1), y + yy * 2 + (d >> 1));
-  return w * 2;
+      if (tmp.px[yy * w + xx]) for (let dy = 0; dy < n; dy++) for (let dx = 0; dx < n; dx++) setPixel(c, x + xx * n + dx, y + yy * n + dy, v);
+  return w * n;
 }
+const drawText2 = (c, x, y, text, opts) => drawTextN(c, 2, x, y, text, opts);
 
 // Handwritten temperature: digits, minus and degree glyphs side by side.
 async function tempArt(t) {
@@ -110,7 +112,7 @@ export async function renderWeek(days, todayKey) {
   // header bar with the column titles
   fillRect(c, 0, 0, WEEK_W, HEADER_H);
   const head = [["day", "DAG"], ["icon", "VÄDER"], ["temp", "HÖG / LÅG"], ["rain", "NEDERBÖRD"], ["wind", "VIND"]];
-  for (const [k, t] of head) drawText(c, COL[k], 1, t, { bold: true, v: 0 });
+  for (const [k, t] of head) drawText(c, COL[k], 4, t, { bold: true, v: 0 });
 
   const list = (days ?? []).filter((d) => d.date >= todayKey).slice(0, 7);
   if (!list.length) {
@@ -126,15 +128,16 @@ export async function renderWeek(days, todayKey) {
 
     // day: weekday (big, bold) + date (small); today and tomorrow named
     const name = d.date === todayKey ? "Idag" : i === 1 && list[0].date === todayKey ? "Imorgon" : WEEKDAYS[dt.getUTCDay()];
-    drawText2(c, COL.day, y0 + 4, name, { bold: true });
+    drawTextN(c, 3, COL.day, y0 + 4, name, { bold: true });
     const sub = `${d.date === todayKey || name === "Imorgon" ? WEEKDAYS[dt.getUTCDay()].toLowerCase() + " " : ""}${dt.getUTCDate()} ${MONTHS[dt.getUTCMonth()]}`;
-    drawText(c, COL.day, y0 + 38, sub);
+    drawText2(c, COL.day, y0 + 56, sub);
 
     // picture + handwritten name, centred in the row
-    const icon = await loadArt(`icons/${d.status}.png`);
-    if (icon) put(c, icon, COL.icon + Math.floor((70 - icon.w) / 2), mid - Math.floor(icon.h / 2));
+    // (icons-week = the pictures pixelated coarser, see generate-art.mjs --week)
+    const icon = (await loadArt(`icons-week/${d.status}.png`)) ?? (await loadArt(`icons/${d.status}.png`));
+    if (icon) put2(c, icon, COL.icon + Math.floor((92 - icon.w * 2) / 2), mid - icon.h);
     const label = await loadArt(`labels/${d.status}.png`);
-    if (label) put(c, label, COL.label, mid - Math.floor(label.h / 2));
+    if (label) put2(c, label, COL.label, mid - label.h);
 
     // high / low in the handwritten digits
     const hi = await tempArt(d.hi);

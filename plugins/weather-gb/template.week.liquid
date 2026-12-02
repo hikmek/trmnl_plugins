@@ -18,10 +18,10 @@
 {%- if gen_day == now_day -%}{%- assign gen_when = "idag" -%}{%- else -%}{%- assign gen_when = gen_local | date: "%-d/%-m" -%}{%- endif -%}
 
 <style>
-  .gbw img { display: block; image-rendering: pixelated; }
+  .gbw img { display: block; image-rendering: pixelated; max-width: 100%; max-height: 100%; object-fit: contain; }
 </style>
 
-<div class="layout gbw" style="align-items: flex-start; justify-content: flex-start;">
+<div class="layout gbw" style="align-items: center; justify-content: center;">
   {%- if week_url -%}<img src="{{ week_url }}">{%- endif -%}
 </div>
 

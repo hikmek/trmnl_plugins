@@ -42,6 +42,10 @@ const INK = 128; // sheet pixel darker than this = pen
 const ICON = { cell: 5, coverage: 0.3, thin: false };
 const LABEL = { cell: 4, coverage: 0.25, thin: false };
 const HEADING = { cell: 3, coverage: 0.3, thin: false }; // "nu" / "kommande": bigger than the labels
+// Week screen: the same pictures pixelated coarser (fewer, bigger Game Boy
+// pixels) so they fit its rows at 2x2 blocks. `node generate-art.mjs --week`
+// makes only these (art/icons-week/).
+const WEEK_ICON = { cell: 8, coverage: 0.3, thin: false };
 const PAD = 1; // white Game Boy pixels around each cut-out
 
 // Where everything is on the sheets: [x0, x1, y0, y1] in sheet pixels.
@@ -278,6 +282,14 @@ async function makeGlyphs() {
 }
 
 async function main() {
+  if (process.argv.includes("--week")) {
+    await mkdir(path.join(ART_DIR, "icons-week"), { recursive: true });
+    for (const s of STATUSES) {
+      const icon = await cutOut(s.sheet, s.pic, s.erase ?? [], [], path.join(ART_DIR, "icons-week", `${s.slug}.png`), WEEK_ICON);
+      console.log(`  ${s.slug.padEnd(26)} week icon ${icon.width}x${icon.height}`);
+    }
+    return;
+  }
   await makeGlyphs();
   await mkdir(path.join(ART_DIR, "icons"), { recursive: true });
   await mkdir(path.join(ART_DIR, "labels"), { recursive: true });
