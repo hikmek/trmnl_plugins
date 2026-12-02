@@ -1,0 +1,32 @@
+{%- comment -%}
+  Paste into the TRMNL Private Plugin "Markup" editor (Full tab) of a SECOND
+  private plugin, "weather-gb-week" - the week's weather for Gråbo. It polls
+  the same slot files as weather-gb (Polling URL, exactly like this):
+    https://hikmek.github.io/trmnl_plugins/weather-gb/slots/{{ "now" | date: "%H%M" }}.json
+
+  The whole week is one ready-made Game Boy style picture (week.mjs), shown
+  1:1: one row per day - day, your weather drawing + handwritten name,
+  high / low in your handwritten digits, precipitation and wind.
+{%- endcomment -%}
+
+{%- assign utc_offset = trmnl.user.utc_offset | default: 3600 -%}
+{%- assign now_local = "now" | date: "%s" | plus: utc_offset -%}
+{%- assign gen_local = generated_at | date: "%s" | plus: utc_offset -%}
+{%- assign gen_hm = gen_local | date: "%H:%M" -%}
+{%- assign gen_day = gen_local | date: "%Y%m%d" -%}
+{%- assign now_day = now_local | date: "%Y%m%d" -%}
+{%- if gen_day == now_day -%}{%- assign gen_when = "idag" -%}{%- else -%}{%- assign gen_when = gen_local | date: "%-d/%-m" -%}{%- endif -%}
+
+<style>
+  .gbw img { display: block; image-rendering: pixelated; }
+</style>
+
+<div class="layout gbw" style="align-items: flex-start; justify-content: flex-start;">
+  {%- if week_url -%}<img src="{{ week_url }}">{%- endif -%}
+</div>
+
+<div class="title_bar">
+  <span class="title">{{ location | default: "Gråbo" }}</span>
+  <span class="instance" style="margin-left: 8px; margin-right: auto;">Veckans väder</span>
+  <span class="instance" style="margin-left: 0;">Data uppdaterad kl {{ gen_hm }} {{ gen_when }}</span>
+</div>

@@ -32,7 +32,9 @@
 
 <style>
   .gb-main { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; }
-  .gb-weather { display: flex; justify-content: space-between; align-items: center; flex: 1; }
+  .gb-weather { display: flex; justify-content: flex-start; align-items: center; flex: 1; }
+  .gb-weather > .gb-block, .gb-weather > img { flex: none; }
+  .gb-sp { flex: 0 1 22px; min-width: 2px; }
   .gb-block { display: flex; align-items: center; gap: 6px; }
   .gb-pic { zoom: 0.6667; width: 210px; flex: none; display: flex; justify-content: center; }
   .gb-info { zoom: 0.3333; display: flex; flex-direction: column; align-items: flex-start; gap: 9px; }
@@ -62,6 +64,7 @@
       </div>
 
       {%- if later -%}
+      <div class="gb-sp"></div>
       <div class="gb-block">
         <div class="gb-pic"><img src="{{ later.icon_url }}"></div>
         <div class="gb-info">
@@ -72,7 +75,7 @@
         </div>
       </div>
       {%- endif -%}
-      {%- if rain_url -%}<img src="{{ rain_url }}">{%- endif -%}
+      {%- if rain_url -%}<div class="gb-sp"></div><img src="{{ rain_url }}">{%- endif -%}
     </div>
 
     {%- if el_url -%}<img src="{{ el_url }}">{%- endif -%}

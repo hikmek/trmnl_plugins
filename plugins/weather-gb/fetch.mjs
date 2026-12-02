@@ -43,6 +43,7 @@ import { riddlesFor, renderRiddles } from "./riddle.mjs";
 import { fetchNews, renderNews } from "./news.mjs";
 import { fetchEl, renderEl } from "./el.mjs";
 import { parseNowcast, renderRain } from "./rain.mjs";
+import { parseWeek, renderWeek } from "./week.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.join(__dirname, "art");
@@ -286,6 +287,21 @@ function mergeWx(old, fresh) {
   return hours.length ? { fetched_at: fresh?.fetched_at ?? old?.fetched_at, hours } : null;
 }
 
+// 7-day forecast for the week screen (weather-gb-week).
+async function fetchWeek() {
+  try {
+    const j = await getJson(
+      `https://api.open-meteo.com/v1/forecast?latitude=${LOCATION.lat}&longitude=${LOCATION.lon}` +
+        `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max` +
+        `&wind_speed_unit=ms&timezone=${encodeURIComponent(TIMEZONE)}&forecast_days=8`,
+    );
+    return parseWeek(j, fromWmo);
+  } catch (err) {
+    console.error(`  week forecast failed: ${err.message}`);
+    return null;
+  }
+}
+
 async function fetchAllSources() {
   const jobs = [
     metNowcast(),
@@ -525,6 +541,21 @@ async function publishRain(nowcast, nowMs) {
   }
 }
 
+// Week screen: one picture, re-drawn every run (the first row is "Idag").
+async function publishWeek(week, nowMs) {
+  try {
+    const todayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(nowMs));
+    const png = await renderWeek(week, todayKey);
+    const dir = path.join(PUBLIC_DIR, "week");
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, "week.png"), png);
+    return `${BASE_URL}/week/week.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`;
+  } catch (err) {
+    console.error(`weather-gb: week picture failed - leaving it out: ${err.message}`);
+    return null;
+  }
+}
+
 async function getLiveData() {
   try {
     const res = await fetch(LIVE_DATA_URL, { signal: AbortSignal.timeout(10000) });
@@ -565,6 +596,10 @@ async function main() {
       data.el = (await fetchEl(elDates(nowMs))) ?? data.el ?? null;
       console.log(`weather-gb: no stored price for now - elpris ${data.el ? `${data.el.prices.length} quarters` : "unavailable"}`);
     }
+    if (!data.week) {
+      data.week = await fetchWeek();
+      console.log(`weather-gb: no stored week forecast - ${data.week ? `${data.week.length} days` : "unavailable"}`);
+    }
     if (!data.wx?.hours?.some((h) => Math.abs(h.t - nowMs) < 3600000)) {
       data.wx = mergeWx(live?.wx, await fetchWx());
       console.log(`weather-gb: no stored hourly weather - ${data.wx ? `${data.wx.hours.length} hours` : "unavailable"}`);
@@ -585,6 +620,8 @@ async function main() {
       console.log(`weather-gb: Text-TV ${news ? `${news.items.length} headlines` : "unavailable - keeping the last ones"}`);
       const el = await fetchEl(elDates(nowMs));
       const wx = mergeWx(live?.wx, await fetchWx());
+      const week = await fetchWeek();
+      console.log(`weather-gb: week forecast ${week ? `${week.length} days` : "unavailable - keeping the last one"}`);
       console.log(`weather-gb: hourly temp/wind ${wx ? `${wx.hours.length} hours` : "unavailable"}`);
       console.log(`weather-gb: elpris ${el ? `${el.prices.length} quarters` : "unavailable - keeping the last ones"}`);
       data = {
@@ -606,6 +643,7 @@ async function main() {
           : null,
         news: news ?? live?.news ?? null,
         el: el ?? live?.el ?? null,
+        week: week ?? live?.week ?? null,
         // radar nowcast for the rain box; an old one (> 30 min) is useless
         nowcast:
           sources.find((x) => x.nowcast)?.nowcast ??
@@ -625,8 +663,9 @@ async function main() {
   const newsUrl = await publishNews(data.news);
   const elUrls = await publishEl(data.el, data.wx, nowMs);
   const rainUrls = await publishRain(data.nowcast, nowMs);
-  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, el: _el, wx: _wx, nowcast: _nc, ...rest } = data;
-  Object.assign(rest, food, { riddle_url: riddleUrl, news_url: newsUrl });
+  const weekUrl = await publishWeek(data.week, nowMs);
+  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, el: _el, wx: _wx, nowcast: _nc, week: _wk, ...rest } = data;
+  Object.assign(rest, food, { riddle_url: riddleUrl, news_url: newsUrl, week_url: weekUrl });
   const minuteNow = Math.floor(nowMs / 60000) * 60000;
   const utcMidnight = Math.floor(nowMs / 86400000) * 86400000;
   const slotsDir = path.join(PUBLIC_DIR, "slots");

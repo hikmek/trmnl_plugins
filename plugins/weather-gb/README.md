@@ -150,3 +150,16 @@ node plugins/weather-gb/generate-art.mjs
 ```powershell
 node plugins/weather-gb/fetch.mjs
 ```
+
+## Week screen (weather-gb-week)
+
+A second TRMNL private plugin shows the week's weather for Gråbo on its own
+screen. It polls the same slot files as weather-gb (same Polling URL), with
+`template.week.liquid` as its Full markup. The picture (`week/week.png`,
+drawn by `week.mjs` every run) has one row per day for 7 days: Idag /
+Imorgon / weekday + date, your weather drawing and handwritten name (1 Game
+Boy pixel = 1 screen pixel), high / low in your handwritten digits (2x2
+blocks), precipitation (mm) and max wind (m/s) in the doubled pixel font.
+Data: Open-Meteo's daily forecast (weather code -> the hand-drawn statuses,
+max/min temperature, precipitation sum, max wind).
+
