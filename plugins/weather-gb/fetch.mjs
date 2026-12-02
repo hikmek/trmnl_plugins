@@ -42,6 +42,7 @@ import { buildFood } from "./food.mjs";
 import { riddlesFor, renderRiddles } from "./riddle.mjs";
 import { fetchNews, renderNews } from "./news.mjs";
 import { fetchEl, renderEl } from "./el.mjs";
+import { parseNowcast, renderRain } from "./rain.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ART_DIR = path.join(__dirname, "art");
@@ -214,7 +215,7 @@ async function metNowcast() {
   const j = await getJson(`https://api.met.no/weatherapi/nowcast/2.0/complete?lat=${LOCATION.lat}&lon=${LOCATION.lon}`);
   const e = j.properties.timeseries[0];
   const status = fromMet(e.data.next_1_hours?.summary?.symbol_code);
-  return { name: "MET nowcast", hours: [], now: { temp: e.data.instant.details.air_temperature, status } };
+  return { name: "MET nowcast", hours: [], now: { temp: e.data.instant.details.air_temperature, status }, nowcast: parseNowcast(j) };
 }
 
 async function metForecast() {
@@ -253,6 +254,36 @@ async function openMeteo(model, name) {
   })).filter((x) => x.status && typeof x.temp === "number");
   if (!hours.length) throw new Error("no data");
   return { name: `Open-Meteo ${name}`, hours };
+}
+
+// Hourly temperature and wind for the curve over the electricity prices.
+// past_days=1 so the day is complete from midnight even early in the morning.
+async function fetchWx() {
+  try {
+    const j = await getJson(
+      `https://api.open-meteo.com/v1/forecast?latitude=${LOCATION.lat}&longitude=${LOCATION.lon}` +
+        `&hourly=temperature_2m,wind_speed_10m&wind_speed_unit=ms&past_days=1&forecast_days=2&timeformat=unixtime&timezone=GMT`,
+    );
+    const h = j.hourly;
+    const hours = h.time
+      .map((t, k) => ({ t: t * 1000, temp: h.temperature_2m[k], wind: h.wind_speed_10m[k] }))
+      .filter((x) => typeof x.temp === "number" && typeof x.wind === "number");
+    return hours.length ? { fetched_at: new Date().toISOString(), hours } : null;
+  } catch (err) {
+    console.error(`  hourly temp/wind failed: ${err.message}`);
+    return null;
+  }
+}
+
+// New hours win; stored hours fill the gaps (so a failed fetch keeps the
+// curve). Only the last ~2 days are kept.
+function mergeWx(old, fresh) {
+  const byT = new Map();
+  for (const h of old?.hours ?? []) byT.set(h.t, h);
+  for (const h of fresh?.hours ?? []) byT.set(h.t, h);
+  const from = Date.now() - 36 * 3600000;
+  const hours = [...byT.values()].filter((h) => h.t >= from).sort((a, b) => a.t - b.t);
+  return hours.length ? { fetched_at: fresh?.fetched_at ?? old?.fetched_at, hours } : null;
 }
 
 async function fetchAllSources() {
@@ -445,7 +476,7 @@ async function publishNews(news) {
 // Electricity panel: one image per quarter of the next 24 h (el/HHMM.png,
 // local time), so each slot file points at the quarter it will be shown in.
 // Returns Map(quarter start ms -> url).
-async function publishEl(el, nowMs) {
+async function publishEl(el, wx, nowMs) {
   try {
     const dir = path.join(PUBLIC_DIR, "el");
     await mkdir(dir, { recursive: true });
@@ -454,7 +485,7 @@ async function publishEl(el, nowMs) {
     for (let i = 0; i < 96; i++) {
       const q = q0 + i * 900000;
       const name = localHHMM(q).replace(":", "");
-      const png = await renderEl(el, q, TIMEZONE);
+      const png = await renderEl(el, wx, q, TIMEZONE);
       await writeFile(path.join(dir, `${name}.png`), png);
       urls.set(q, `${BASE_URL}/el/${name}.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`);
     }
@@ -470,6 +501,28 @@ function elDates(nowMs) {
   const day = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms));
   const today = day(nowMs);
   return [today, day(Date.parse(`${today}T12:00:00Z`) + 86400000)];
+}
+
+// Rain box: one image per quarter for the next 2 hours (rain/q0..q7.png),
+// each showing the 90 minutes from that quarter. Slots further ahead get
+// none (they're rewritten long before they're shown).
+async function publishRain(nowcast, nowMs) {
+  try {
+    const dir = path.join(PUBLIC_DIR, "rain");
+    await mkdir(dir, { recursive: true });
+    const urls = new Map();
+    const q0 = Math.floor(nowMs / 900000) * 900000;
+    for (let i = 0; i < 8; i++) {
+      const q = q0 + i * 900000;
+      const png = await renderRain(nowcast, q);
+      await writeFile(path.join(dir, `q${i}.png`), png);
+      urls.set(q, `${BASE_URL}/rain/q${i}.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`);
+    }
+    return urls;
+  } catch (err) {
+    console.error(`weather-gb: rain box failed - leaving it out: ${err.message}`);
+    return null;
+  }
 }
 
 async function getLiveData() {
@@ -512,6 +565,10 @@ async function main() {
       data.el = (await fetchEl(elDates(nowMs))) ?? data.el ?? null;
       console.log(`weather-gb: no stored price for now - elpris ${data.el ? `${data.el.prices.length} quarters` : "unavailable"}`);
     }
+    if (!data.wx?.hours?.some((h) => Math.abs(h.t - nowMs) < 3600000)) {
+      data.wx = mergeWx(live?.wx, await fetchWx());
+      console.log(`weather-gb: no stored hourly weather - ${data.wx ? `${data.wx.hours.length} hours` : "unavailable"}`);
+    }
   } else {
     const sources = await fetchAllSources();
     console.log(`weather-gb: ${sources.length} sources answered: ${sources.map((s) => s.name).join(", ")}`);
@@ -527,6 +584,8 @@ async function main() {
       const news = await fetchNews();
       console.log(`weather-gb: Text-TV ${news ? `${news.items.length} headlines` : "unavailable - keeping the last ones"}`);
       const el = await fetchEl(elDates(nowMs));
+      const wx = mergeWx(live?.wx, await fetchWx());
+      console.log(`weather-gb: hourly temp/wind ${wx ? `${wx.hours.length} hours` : "unavailable"}`);
       console.log(`weather-gb: elpris ${el ? `${el.prices.length} quarters` : "unavailable - keeping the last ones"}`);
       data = {
         plugin: "weather-gb",
@@ -547,6 +606,11 @@ async function main() {
           : null,
         news: news ?? live?.news ?? null,
         el: el ?? live?.el ?? null,
+        // radar nowcast for the rain box; an old one (> 30 min) is useless
+        nowcast:
+          sources.find((x) => x.nowcast)?.nowcast ??
+          (live?.nowcast && nowMs - Date.parse(live.nowcast.fetched_at) < 30 * 60000 ? live.nowcast : null),
+        wx,
       };
     }
   }
@@ -559,8 +623,9 @@ async function main() {
   const food = await publishFood(nowMs);
   const riddleUrl = await publishRiddles(nowMs);
   const newsUrl = await publishNews(data.news);
-  const elUrls = await publishEl(data.el, nowMs);
-  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, el: _el, ...rest } = data;
+  const elUrls = await publishEl(data.el, data.wx, nowMs);
+  const rainUrls = await publishRain(data.nowcast, nowMs);
+  const { kid_blocks: _kb, food_today: _ft, food_tomorrow: _fm, news: _n, el: _el, wx: _wx, nowcast: _nc, ...rest } = data;
   Object.assign(rest, food, { riddle_url: riddleUrl, news_url: newsUrl });
   const minuteNow = Math.floor(nowMs / 60000) * 60000;
   const utcMidnight = Math.floor(nowMs / 86400000) * 86400000;
@@ -571,7 +636,7 @@ async function main() {
     // The moment this slot file will be shown: the next time it's this UTC minute.
     let at = utcMidnight + m * 60000;
     if (at < minuteNow) at += 86400000;
-    const slot = { ...rest, slot: hhmm, el_url: elUrls?.get(Math.floor(at / 900000) * 900000) ?? null };
+    const slot = { ...rest, slot: hhmm, el_url: elUrls?.get(Math.floor(at / 900000) * 900000) ?? null, rain_url: rainUrls?.get(Math.floor(at / 900000) * 900000) ?? null };
     await writeFile(path.join(slotsDir, `${hhmm}.json`), JSON.stringify(slot));
   }
   console.log(`weather-gb: now ${data.now.status} ${data.now.temp}°, later ${data.later?.time} ${data.later?.status} ${data.later?.temp}° - wrote 1440 slot files`);

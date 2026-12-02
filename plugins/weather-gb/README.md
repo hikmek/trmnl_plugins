@@ -10,7 +10,7 @@ TRMNL private plugin (Polling strategy), all Game Boy pixel art:
   fog), e.g. "23:00, Lätt regn, 1°". If nothing changes, it shows +8 h.
 - The headings "nu" and "kommande" are put together from your own handwritten
   letters on the label sheets (see `HEADINGS` in `generate-art.mjs`).
-- **Middle - Dagens mattegåta:** two Swedish math riddles a day for
+- **Dagens mattegåta (not shown right now):** two Swedish math riddles a day for
   kids 8-12, made by `riddle.mjs`: "Lätt" (about 8-10: + and - stories,
   multiplication, sharing equally, change from a bill, x + 17 = 42, order
   of operations) and "Klurig" (about 10-12: think-of-a-number, 3x + 5 = 26,
@@ -20,18 +20,36 @@ TRMNL private plugin (Polling strategy), all Game Boy pixel art:
   types rotate so no two days in a row are alike. Every answer is checked to
   be a whole number. Yesterday's answers are shown at the bottom of the panel.
   Notation as in Swedish schools: · for times, / for division.
-- **Right, top - SVT Text-TV:** headlines from page 100, topped up with the
+- **SVT Text-TV (not shown right now):** headlines from page 100, topped up with the
   inrikes (101) and utrikes (104) index pages, each with its page number -
   as many as fit, drawn by `news.mjs`. Source: texttv.nu's API, fetched with
   the weather (~every 15 min).
-- **Right, bottom - Elpris SE3:** the price for the current 15 minutes, the
-  spot price for the current hour (mean of its four quarters) and a bar chart
-  of the day with the current quarter marked (past quarters dotted). Nord Pool
-  day-ahead prices for SE3, öre/kWh excl. VAT, from elprisetjustnu.se (free,
-  no key; tomorrow's prices come around 13:00). Lerum Energi's "rörligt
-  kvartspris" follows these prices. `el.mjs` draws one image per quarter of
-  the next 24 h (`el/HHMM.png`) and every slot file points at the quarter it
-  will be shown in, so the price ticks over every 15 minutes.
+- **Nederbörd närmaste 90 min (right of the weather):** like Yr's graph, in
+  Game Boy style (curve, grid and drop symbols in 2x2 blocks): MET Norway's
+  radar nowcast, mm/h every 5 minutes, in three bands - svag (< 1 mm/h),
+  måttlig (1-4), kraftig (> 4) - marked with an empty, half and full drop.
+  Says "Ingen nederbörd" when it stays dry. `rain.mjs` draws one image per
+  quarter for the next 2 hours, each from "Nu" = that quarter.
+- **Temperature row (under the weather):** today's hourly temperature (solid
+  line, °C scale on the left) and wind speed (dotted line, its own 0-N m/s
+  scale noted top right) for Gråbo from Open-Meteo, with a box: temperature
+  now, today's lowest/highest (with hours) and wind now / max. It shares the
+  price curve's time axis exactly, so each hour lines up with its prices.
+  Past hours are kept in data.json between runs, so a failed fetch doesn't
+  blank the curve.
+- **Electricity row (under the temperature):** a curve of the whole day, one bar
+  per 15 minutes, with a price scale (öre/kWh), a tick every hour and a label
+  every 3 hours, the current quarter marked with an arrow and past quarters
+  dotted. Beside it a box with the price for the current 15 minutes, the
+  spot price for the current hour (mean of its four quarters), today's
+  average, lowest and highest (with times) and tomorrow's average once it's
+  published (around 13:00; until then it says "kommer kl 13"). Nord Pool day-ahead prices for SE3, excl. VAT,
+  from elprisetjustnu.se (free, no key); Lerum Energi's "rörligt kvartspris"
+  follows these prices. `el.mjs` draws one image per quarter of the next
+  24 h (`el/HHMM.png`) and every slot file points at the quarter it will be
+  shown in, so the price ticks over every 15 minutes.
+- The riddle and Text-TV panels are still drawn and published (`riddle_url`,
+  `news_url`) but left out of the Full template for now.
 - **Food band (bottom):** "Idag" and "Imorgon" - the school's vegetarian
   lunch on school days, the family's hemmamat on weekend days:
   Mon-Thu skolmat + skolmat, Fri skolmat + hemmamat (lördag), Sat hemmamat +
