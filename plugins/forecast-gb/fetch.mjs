@@ -17,8 +17,9 @@
 // Weather is fetched at most every ~15 min; the picture is redrawn every run.
 //
 // Output (GitHub Pages):
-//   public/forecast-gb/data.json     <- TRMNL polls this (Polling URL)
+//   public/forecast-gb/data.json     <- TRMNL polls this (Polling URL), small
 //   public/forecast-gb/forecast.png  <- the picture, ?v=<md5> in data.json
+//   public/forecast-gb/raw.json      <- source data, read back by the next run
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -212,9 +213,11 @@ async function fetchEl(dates) {
   return prices;
 }
 
+// The last run's raw source data (raw.json - kept out of data.json, which
+// TRMNL polls and caps at 100 kB).
 async function getLiveData() {
   try {
-    const res = await fetch(`${BASE_URL}/data.json`, { signal: AbortSignal.timeout(10000) });
+    const res = await fetch(`${BASE_URL}/raw.json`, { signal: AbortSignal.timeout(10000) });
     return res.ok ? await res.json() : null;
   } catch {
     return null;
@@ -646,6 +649,7 @@ async function main() {
   const png = await render(model);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "forecast.png"), png);
+  // data.json = what TRMNL polls: small (TRMNL refuses more than 100 kB)
   const data = {
     plugin: "forecast-gb",
     location: LOCATION.name,
@@ -654,9 +658,10 @@ async function main() {
     image_url: `${BASE_URL}/forecast.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`,
     source_count: model.sourceCount,
     source_names: [...raw.sources.map((x) => x.name), ...(raw.nowcast ? ["MET nowcast"] : [])],
-    raw,
   };
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify(data));
+  // raw.json = the source data, read back by the next run
+  await writeFile(path.join(PUBLIC_DIR, "raw.json"), JSON.stringify({ generated_at: generatedAt, raw }));
   console.log(`forecast-gb: picture drawn (${model.sourceCount} sources)`);
 }
 
