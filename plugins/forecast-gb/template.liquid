@@ -1,0 +1,25 @@
+{%- comment -%}
+  Paste into the TRMNL Private Plugin "Markup" editor (Full tab) for the
+  forecast-gb plugin. Polling URL:
+    https://hikmek.github.io/trmnl_plugins/forecast-gb/data.json
+
+  Today + the next 5 days for Gråbo, one ready-made Game Boy style picture
+  (fetch.mjs) sized for TRMNL X, shown 1:1 (scaled down only if it doesn't fit).
+{%- endcomment -%}
+
+{%- assign utc_offset = trmnl.user.utc_offset | default: 3600 -%}
+{%- assign gen_hm = generated_at | date: "%s" | plus: utc_offset | date: "%H:%M" -%}
+
+<style>
+  .gbf img { display: block; image-rendering: pixelated; max-width: 100%; max-height: 100%; object-fit: contain; }
+</style>
+
+<div class="layout gbf" style="align-items: center; justify-content: center;">
+  {%- if image_url -%}<img src="{{ image_url }}">{%- endif -%}
+</div>
+
+<div class="title_bar">
+  <span class="title">Väder Gråbo</span>
+  <span class="instance" style="margin-left: 8px; margin-right: auto;">Open-Meteo · elpris SE3</span>
+  <span class="instance" style="margin-left: 0;">Data uppdaterad kl {{ gen_hm }}</span>
+</div>
