@@ -136,10 +136,16 @@ jobs:
         continue-on-error: true
         run: node plugins/forecast-gb/fetch.mjs
 
+      # --- Plugin #10: maze (one famous maze a day in Game Boy style; no
+      #     network, redrawn every run, changes at midnight) ---
+      - name: Fetch maze data
+        continue-on-error: true
+        run: node plugins/maze/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin10 data
+      # - name: Fetch plugin11 data
       #   continue-on-error: true
-      #   run: node plugins/plugin10/fetch.mjs
+      #   run: node plugins/plugin11/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -176,7 +182,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -202,6 +208,7 @@ jobs:
             <li><a href="weather-gb/data.json">weather-gb/data.json</a></li>
             <li><a href="news-gb/data.json">news-gb/data.json</a></li>
             <li><a href="forecast-gb/data.json">forecast-gb/data.json</a></li>
+            <li><a href="maze/data.json">maze/data.json</a></li>
           </ul>
           </body></html>
           EOF
