@@ -2,7 +2,7 @@
 // laid out like SMHI's app, sized for TRMNL X (one 980x680 1-bit picture).
 //
 //   Top, "Gråbo" + date: your weather drawing (big), the hour, temperature in
-//   your handwritten digits and "känns som"; four periods (kväll / natt /
+//   chunky digital Game Boy digits and "känns som"; four periods (kväll / natt /
 //   fm / em, starting with the current one) with drawing, temperature, känns
 //   som, wind arrow + speed (gusts) and precipitation; today's electricity
 //   price - lowest, average, highest.
@@ -10,9 +10,9 @@
 //   and max speed (gusts), precipitation risk, mm range, sunrise / sunset and
 //   the electricity price (lowest-highest, average) where it's published.
 //
-// Data: Open-Meteo (best match = MET Nordic for Sweden) for everything, plus
-// the daily precipitation of 5 models (ECMWF, ICON, GFS, MET, DMI) for the mm
-// range; electricity: Nord Pool SE3 day-ahead via elprisetjustnu.se (today,
+// Data: up to 8 sources vote - SMHI, MET/Yr and 5 Open-Meteo models (ECMWF,
+// ICON, GFS, MET Nordic, DMI), plus MET's radar nowcast for "now" (see
+// buildModel); the mm range is the lowest-highest of the sources; electricity: Nord Pool SE3 day-ahead via elprisetjustnu.se (today,
 // and tomorrow from about 13:00 - later days aren't published yet).
 // Weather is fetched at most every ~15 min; the picture is redrawn every run.
 //
@@ -32,11 +32,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "forecast-gb");
 const ART = path.join(__dirname, "..", "weather-gb", "art");
 const BASE_URL = "https://hikmek.github.io/trmnl_plugins/forecast-gb";
-const LOCATION = { name: "Gråbo", lat: 57.835, lon: 12.3 };
+const LOCATION = { name: "Lilla Gråboli", lat: 57.835, lon: 12.3 };
 const TIMEZONE = "Europe/Stockholm";
 const USER_AGENT = "trmnl-plugins-hikmek/1.0 (+https://github.com/hikmek/trmnl_plugins)";
 const MIN_INTERVAL_MINUTES = 14;
-const RANGE_MODELS = ["ecmwf_ifs025", "icon_seamless", "gfs_seamless", "metno_seamless", "dmi_seamless"];
+const MODELS = [
+  { id: "ecmwf_ifs025", name: "ECMWF" },
+  { id: "icon_seamless", name: "ICON" },
+  { id: "gfs_seamless", name: "GFS" },
+  { id: "metno_seamless", name: "MET Nordic" },
+  { id: "dmi_seamless", name: "DMI" },
+];
 
 // WMO weather code -> hand-drawn status (same as weather-gb).
 const WMO = {
@@ -47,7 +53,6 @@ const WMO = {
   80: "latt-regnskur", 81: "regnskur", 82: "kraftig-regnskur", 85: "latt-snoby", 86: "kraftig-snoby",
   95: "askskur", 96: "askskur", 99: "askskur",
 };
-const statusOf = (code) => WMO[code] ?? "mycket-moln";
 // The names as handwritten on the drawings (weather-gb/generate-art.mjs).
 const NAMES = {
   klart: "Klart", "mest-klart": "Mest klart", halvklart: "Halvklart", "mycket-moln-sol": "Mycket moln", "mycket-moln": "Mycket moln",
@@ -61,7 +66,11 @@ const NAMES = {
 const nameOf = (status) => NAMES[status] ?? status;
 
 // ---------------------------------------------------------------------------
-// Fetching
+// Fetching: every source becomes a list of hours
+//   { t (hour start, ms), temp, status, mm (this hour), wind, gust?, dir }
+// Steps longer than an hour (later days) are spread over their hours.
+
+const HOUR = 3600000;
 
 async function getJson(url) {
   const res = await fetchWithRetry(url, { headers: { "User-Agent": USER_AGENT } }, { retries: 2 });
@@ -69,31 +78,122 @@ async function getJson(url) {
   return res.json();
 }
 
-const OM = `https://api.open-meteo.com/v1/forecast?latitude=${LOCATION.lat}&longitude=${LOCATION.lon}&timezone=${encodeURIComponent(TIMEZONE)}&timeformat=unixtime&wind_speed_unit=ms`;
+// MET Norway symbol_code (Yr) -> your statuses (same as weather-gb).
+const MET = {
+  clearsky: "klart", fair: "mest-klart", partlycloudy: "halvklart", cloudy: "mycket-moln", fog: "dimma",
+  lightrainshowers: "latt-regnskur", rainshowers: "regnskur", heavyrainshowers: "kraftig-regnskur",
+  lightrainshowersandthunder: "askskur", rainshowersandthunder: "askskur", heavyrainshowersandthunder: "askskur",
+  lightsleetshowers: "latt-by-regn-sno", sleetshowers: "by-regn-sno", heavysleetshowers: "kraftig-by-sno-regn",
+  lightssleetshowersandthunder: "latt-by-regn-sno", lightsleetshowersandthunder: "latt-by-regn-sno",
+  sleetshowersandthunder: "by-regn-sno", heavysleetshowersandthunder: "kraftig-by-sno-regn",
+  lightsnowshowers: "latt-snoby", snowshowers: "snoby", heavysnowshowers: "kraftig-snoby",
+  lightssnowshowersandthunder: "latt-snoby", lightsnowshowersandthunder: "latt-snoby",
+  snowshowersandthunder: "snoby", heavysnowshowersandthunder: "kraftig-snoby",
+  lightrain: "latt-regn", rain: "regn", heavyrain: "kraftigt-regn",
+  lightrainandthunder: "regn-med-aska", rainandthunder: "regn-med-aska", heavyrainandthunder: "regn-med-aska",
+  lightsleet: "latt-snoblandat-regn", sleet: "snoblandat-regn", heavysleet: "kraftigt-snoblandat-regn",
+  lightsleetandthunder: "latt-snoblandat-regn", sleetandthunder: "snoblandat-regn", heavysleetandthunder: "kraftigt-snoblandat-regn",
+  lightsnow: "latt-snofall", snow: "snofall", heavysnow: "ymnigt-snofall",
+  lightsnowandthunder: "latt-snofall", snowandthunder: "snofall", heavysnowandthunder: "ymnigt-snofall",
+};
+const fromMet = (code) => (code ? MET[code.replace(/_(day|night|polartwilight)$/, "")] ?? null : null);
 
-async function fetchForecast() {
-  return getJson(
-    `${OM}&forecast_days=7` +
-      `&current=temperature_2m,apparent_temperature,weather_code` +
-      `&hourly=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,sunrise,sunset`,
-  );
+// SMHI weather symbol 1-27 -> your statuses (same as weather-gb).
+const SMHI = [null,
+  "klart", "mest-klart", "halvklart", "halvklart", "mycket-moln-sol", "mycket-moln", "dimma",
+  "latt-regnskur", "regnskur", "kraftig-regnskur", "askskur",
+  "latt-by-regn-sno", "by-regn-sno", "kraftig-by-sno-regn",
+  "latt-snoby", "snoby", "kraftig-snoby",
+  "latt-regn", "regn", "kraftigt-regn", "regn-med-aska",
+  "latt-snoblandat-regn", "snoblandat-regn", "kraftigt-snoblandat-regn",
+  "latt-snofall", "snofall", "ymnigt-snofall"];
+
+function spread(out, start, hours, v) {
+  for (let k = 0; k < hours; k++) out.push({ ...v, t: start + k * HOUR, mm: (v.mm ?? 0) / hours });
 }
 
-// Daily precipitation from several models -> { "YYYY-MM-DD": [min, max] }
-async function fetchRanges() {
-  try {
-    const j = await getJson(`${OM}&forecast_days=7&daily=precipitation_sum&models=${RANGE_MODELS.join(",")}`);
-    const out = {};
-    j.daily.time.forEach((t, k) => {
-      const vals = RANGE_MODELS.map((m) => j.daily[`precipitation_sum_${m}`]?.[k]).filter((v) => typeof v === "number");
-      if (vals.length >= 2) out[dayKey(t * 1000)] = [Math.min(...vals), Math.max(...vals)];
-    });
-    return out;
-  } catch (err) {
-    console.error(`forecast-gb: model precipitation range failed - showing one value: ${err.message}`);
-    return {};
+async function smhi() {
+  const j = await getJson(
+    `https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1/geotype/point/lon/${LOCATION.lon}/lat/${LOCATION.lat}/data.json`,
+  );
+  const out = [];
+  for (const e of j.timeSeries) {
+    const end = Date.parse(e.time);
+    const start = e.intervalParametersStartTime ? Date.parse(e.intervalParametersStartTime) : end - HOUR;
+    const n = Math.max(1, Math.round((end - start) / HOUR));
+    const d = e.data;
+    if (typeof d.air_temperature !== "number") continue;
+    // SMHI gives precipitation as an intensity (mm/h) -> mm for the whole step
+    const rate = d.precipitation_amount_mean ?? d.precipitation_amount_median ?? 0;
+    spread(out, start, n, { temp: d.air_temperature, status: SMHI[d.symbol_code] ?? null, mm: Math.max(0, rate) * n, wind: d.wind_speed, gust: d.wind_speed_of_gust, dir: d.wind_from_direction });
   }
+  return { name: "SMHI", hours: out };
+}
+
+async function metYr() {
+  const j = await getJson(`https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=${LOCATION.lat}&lon=${LOCATION.lon}`);
+  const out = [];
+  const ts = j.properties.timeseries;
+  for (let i = 0; i < ts.length; i++) {
+    const e = ts[i];
+    const t = Date.parse(e.time);
+    const next = ts[i + 1] ? Date.parse(ts[i + 1].time) : t + HOUR;
+    const n = Math.max(1, Math.round((next - t) / HOUR));
+    const per = e.data.next_1_hours ?? e.data.next_6_hours;
+    if (!per) continue;
+    const perHours = e.data.next_1_hours ? 1 : 6;
+    const inst = e.data.instant.details;
+    spread(out, t, n, {
+      temp: inst.air_temperature,
+      status: fromMet(per.summary?.symbol_code),
+      mm: ((per.details?.precipitation_amount ?? 0) / perHours) * n,
+      wind: inst.wind_speed,
+      gust: inst.wind_speed_of_gust,
+      dir: inst.wind_from_direction,
+    });
+  }
+  return { name: "MET (Yr)", hours: out };
+}
+
+async function metNowcast() {
+  const j = await getJson(`https://api.met.no/weatherapi/nowcast/2.0/complete?lat=${LOCATION.lat}&lon=${LOCATION.lon}`);
+  const e = j.properties.timeseries[0];
+  return { name: "MET nowcast", now: { temp: e.data.instant.details.air_temperature, status: fromMet(e.data.next_1_hours?.summary?.symbol_code) } };
+}
+
+// All five Open-Meteo models in one request (keys get a _<model> suffix).
+// Open-Meteo's hourly weather code and precipitation describe the PRECEDING hour.
+async function openMeteoModels() {
+  const j = await getJson(
+    `https://api.open-meteo.com/v1/forecast?latitude=${LOCATION.lat}&longitude=${LOCATION.lon}&timeformat=unixtime&timezone=GMT&wind_speed_unit=ms` +
+      `&forecast_days=7&past_days=1&models=${MODELS.map((m) => m.id).join(",")}` +
+      `&hourly=temperature_2m,weather_code,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m&daily=sunrise,sunset`,
+  );
+  const h = j.hourly;
+  const sources = MODELS.map(({ id, name }) => {
+    const get = (v, k) => h[`${v}_${id}`]?.[k];
+    const hours = h.time
+      .map((t, k) => ({
+        t: t * 1000 - HOUR,
+        temp: get("temperature_2m", k),
+        status: WMO[get("weather_code", k)] ?? null,
+        mm: get("precipitation", k) ?? 0,
+        wind: get("wind_speed_10m", k),
+        gust: get("wind_gusts_10m", k),
+        dir: get("wind_direction_10m", k),
+      }))
+      .filter((x) => typeof x.temp === "number" && x.status);
+    return { name, hours };
+  }).filter((s) => s.hours.length);
+  // sunrise / sunset: the same for every model - take the first that has it
+  const d = j.daily;
+  const sun = {};
+  d.time.forEach((t, k) => {
+    const rise = MODELS.map((m) => d[`sunrise_${m.id}`]?.[k]).find((v) => typeof v === "number");
+    const set = MODELS.map((m) => d[`sunset_${m.id}`]?.[k]).find((v) => typeof v === "number");
+    if (rise && set) sun[dayKey(rise * 1000)] = { rise: rise * 1000, set: set * 1000 };
+  });
+  return { sources, sun };
 }
 
 async function fetchEl(dates) {
@@ -193,24 +293,30 @@ function textN(c, n, x, y, text, { bold = false, v = 1 } = {}) {
 const widthN = (n, text, bold = false) => textWidth(text, bold) * n;
 const centerText = (c, n, cx, y, text, opts = {}) => textN(c, n, Math.round(cx - widthN(n, text, opts.bold) / 2), y, text, opts);
 
-// Handwritten temperature (digits, minus, degree) at n x n blocks.
-async function handTemp(c, n, x, y, t) {
-  const names = [...`${Math.round(t)}`].map((ch) => (ch === "-" ? "minus" : ch)).concat("degree");
-  for (const name of names) {
-    const g = await loadArt(`glyphs/${name}.png`);
-    if (!g) continue;
-    putN(c, g, n, x, y);
-    x += (g.w + 1) * n;
+// Digital Game Boy digits for the big temperature: 5x7 pixels each (minus 4
+// wide, degree 4 wide), drawn as n x n blocks.
+const DIGI = {
+  0: [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+  1: ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  2: [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+  3: ["#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###."],
+  4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  5: ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+  6: ["..##.", ".#...", "#....", "####.", "#...#", "#...#", ".###."],
+  7: ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  8: [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  9: [".###.", "#...#", "#...#", ".####", "....#", "...#.", ".##.."],
+  "-": ["....", "....", "....", "####", "....", "....", "...."],
+  "°": [".##.", "#..#", "#..#", ".##.", "....", "....", "...."],
+};
+const digiChars = (t) => [...`${Math.round(t)}°`];
+const digiWidth = (n, t) => digiChars(t).reduce((w, ch) => w + (DIGI[ch][0].length + 1) * n, -n);
+function digiTemp(c, n, x, y, t) {
+  for (const ch of digiChars(t)) {
+    const g = DIGI[ch];
+    g.forEach((row, yy) => [...row].forEach((px, xx) => px === "#" && fillRect(c, x + xx * n, y + yy * n, n, n)));
+    x += (g[0].length + 1) * n;
   }
-  return x;
-}
-async function handTempWidth(n, t) {
-  let w = 0;
-  for (const name of [...`${Math.round(t)}`].map((ch) => (ch === "-" ? "minus" : ch)).concat("degree")) {
-    const g = await loadArt(`glyphs/${name}.png`);
-    if (g) w += (g.w + 1) * n;
-  }
-  return w;
 }
 
 // Wind arrows: 7x7 Game Boy pixels, drawn at 2x2 blocks, pointing where the
@@ -242,7 +348,10 @@ const fmtMm = (v) => (v > 0 && v < 0.95 ? (Math.round(v * 10) / 10).toFixed(1).r
 const deg = (t) => `${Math.round(t)}°`;
 
 // ---------------------------------------------------------------------------
-// Model of what to show
+// Voting: every hour, the sources that have it vote. Weather (drawing and
+// name) by majority (ties: the source listed first - SMHI, MET, ECMWF ...),
+// temperature, wind, gusts and mm as the middle value, wind direction as the
+// average direction.
 
 const PERIODS = [
   { name: "Natt", from: 0, to: 6 },
@@ -251,31 +360,78 @@ const PERIODS = [
   { name: "Kväll", from: 18, to: 24 },
 ];
 
+const median = (xs) => {
+  const v = xs.filter((x) => typeof x === "number" && Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+function majority(statuses) {
+  const count = new Map();
+  for (const s of statuses) if (s) count.set(s, (count.get(s) ?? 0) + 1);
+  let best = null, n = 0;
+  for (const s of statuses) if (s && count.get(s) > n) [best, n] = [s, count.get(s)]; // first listed wins ties
+  return best;
+}
+function meanDir(dirs, weights) {
+  let x = 0, y = 0;
+  dirs.forEach((d, i) => {
+    if (typeof d !== "number") return;
+    const w = weights?.[i] ?? 1;
+    x += Math.sin((d * Math.PI) / 180) * w;
+    y += Math.cos((d * Math.PI) / 180) * w;
+  });
+  return x === 0 && y === 0 ? 0 : ((Math.atan2(x, y) * 180) / Math.PI + 360) % 360;
+}
+// "Känns som": wind chill (as SMHI) when it's cold and windy, else the temperature.
+function feelsLike(t, wind) {
+  if (t == null) return null;
+  if (t > 10 || wind == null || wind < 1.4) return t;
+  const v = Math.pow(wind * 3.6, 0.16);
+  return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
+}
+const WET = (s) => /regn|sno|by|skur|aska/.test(s ?? "");
+
 function buildModel(raw, nowMs) {
-  const fc = raw.fc;
-  const h = fc.hourly;
-  const hours = h.time.map((t, k) => ({
-    t: t * 1000,
-    temp: h.temperature_2m[k],
-    feels: h.apparent_temperature[k],
-    code: h.weather_code[k],
-    mm: h.precipitation[k] ?? 0,
-    wind: h.wind_speed_10m[k],
-    gust: h.wind_gusts_10m[k],
-    dir: h.wind_direction_10m[k],
-  }));
+  const sources = raw.sources;
+  const idx = sources.map((s) => new Map(s.hours.map((x) => [x.t, x])));
+  const vote = (t) => {
+    const vs = idx.map((m) => m.get(t)).filter(Boolean);
+    if (!vs.length) return null;
+    const temp = median(vs.map((v) => v.temp));
+    const wind = median(vs.map((v) => v.wind));
+    return {
+      t, n: vs.length, temp, wind,
+      feels: feelsLike(temp, wind),
+      gust: median(vs.map((v) => v.gust)),
+      dir: meanDir(vs.map((v) => v.dir)),
+      mm: median(vs.map((v) => v.mm)) ?? 0,
+      status: majority(vs.map((v) => v.status)),
+    };
+  };
   const today = dayKey(nowMs);
   const hourNow = Number(parts(nowMs).hour);
+  const hour0 = Math.floor(nowMs / HOUR) * HOUR;
 
-  // current: Open-Meteo's "current" if it's recent, else the hour we're in
-  const cur = fc.current && Math.abs(fc.current.time * 1000 - nowMs) < 2 * 3600000 ? fc.current : null;
-  const thisHour = hours.find((x) => x.t <= nowMs && nowMs < x.t + 3600000) ?? hours[0];
+  // now: this hour's vote, with MET's radar nowcast as one more voter
+  const cur = vote(hour0) ?? vote(hour0 + HOUR);
+  const nc = raw.nowcast;
+  const nowStatuses = [nc?.status, ...idx.map((m) => m.get(hour0)?.status)];
+  const nowTemp = median([nc?.temp, ...idx.map((m) => m.get(hour0)?.temp)]) ?? cur?.temp;
   const now = {
     hour: String(hourNow).padStart(2, "0"),
-    temp: cur?.temperature_2m ?? thisHour.temp,
-    feels: cur?.apparent_temperature ?? thisHour.feels,
-    status: statusOf(cur?.weather_code ?? thisHour.code),
+    temp: nowTemp,
+    feels: feelsLike(nowTemp, cur?.wind),
+    status: majority(nowStatuses) ?? cur?.status ?? "mycket-moln",
   };
+
+  // all voted hours from midnight today, 7 days ahead
+  const midnight = hour0 - hourNow * HOUR; // Stockholm is a whole-hour offset
+  const voted = [];
+  for (let t = midnight; t < midnight + 7 * 24 * HOUR; t += HOUR) {
+    const v = vote(t);
+    if (v) voted.push(v);
+  }
 
   // four periods from the current one
   const periods = [];
@@ -283,17 +439,17 @@ function buildModel(raw, nowMs) {
   let day = today;
   for (let i = 0; i < 4; i++) {
     const def = PERIODS[p];
-    const hs = hours.filter((x) => dayKey(x.t) === day && Number(parts(x.t).hour) >= def.from && Number(parts(x.t).hour) < def.to && x.t + 3600000 > nowMs);
+    const hs = voted.filter((x) => dayKey(x.t) === day && Number(parts(x.t).hour) >= def.from && Number(parts(x.t).hour) < def.to && x.t + HOUR > nowMs);
     if (hs.length) {
       const mid = hs[Math.floor(hs.length / 2)];
-      const wet = hs.filter((x) => x.code >= 51);
+      const wet = hs.filter((x) => WET(x.status));
       periods.push({
         name: def.name,
-        status: statusOf(wet.length ? Math.max(...wet.map((x) => x.code)) : mid.code),
+        status: wet.length >= Math.max(1, hs.length / 3) ? majority(wet.map((x) => x.status)) : majority(hs.map((x) => x.status)),
         temp: mid.temp,
         feels: mid.feels,
         wind: mid.wind,
-        gust: Math.max(...hs.map((x) => x.gust)),
+        gust: Math.max(...hs.map((x) => x.gust ?? 0)),
         dir: mid.dir,
         mm: hs.reduce((s, x) => s + x.mm, 0),
       });
@@ -302,34 +458,40 @@ function buildModel(raw, nowMs) {
     if (p === 0) day = dayKey(Date.parse(`${day}T12:00:00Z`) + 86400000);
   }
 
-  // electricity per day
   const elDay = (key) => {
     const ps = (raw.el ?? []).filter((x) => dayKey(x.start) === key).map((x) => x.ore);
     return ps.length ? { lo: Math.min(...ps), hi: Math.max(...ps), avg: ps.reduce((s, v) => s + v, 0) / ps.length } : null;
   };
 
   // next 5 days
-  const d = fc.daily;
-  const days = d.time
-    .map((t, k) => ({ key: dayKey(t * 1000), k }))
-    .filter((x) => x.key > today)
-    .slice(0, 5)
-    .map(({ key, k }) => ({
+  const keys = [...new Set(voted.map((x) => dayKey(x.t)))].filter((k) => k > today).slice(0, 5);
+  const days = keys.map((key) => {
+    const hs = voted.filter((x) => dayKey(x.t) === key);
+    const daytime = hs.filter((x) => { const h = Number(parts(x.t).hour); return h >= 6 && h < 20; });
+    const wet = daytime.filter((x) => WET(x.status));
+    // per source: mm for the day (only sources covering most of it)
+    const sums = sources
+      .map((s) => s.hours.filter((x) => dayKey(x.t) === key))
+      .filter((xs) => xs.length >= 20)
+      .map((xs) => xs.reduce((a, x) => a + (x.mm ?? 0), 0));
+    return {
       key,
-      status: statusOf(d.weather_code[k]),
-      lo: d.temperature_2m_min[k],
-      hi: d.temperature_2m_max[k],
-      dir: d.wind_direction_10m_dominant[k],
-      wind: d.wind_speed_10m_max[k],
-      gust: d.wind_gusts_10m_max[k],
-      pop: d.precipitation_probability_max[k],
-      mm: raw.ranges?.[key] ?? [d.precipitation_sum[k], d.precipitation_sum[k]],
-      sunrise: d.sunrise[k] * 1000,
-      sunset: d.sunset[k] * 1000,
+      status: wet.length >= 3 ? majority(wet.map((x) => x.status)) : majority((daytime.length ? daytime : hs).map((x) => x.status)),
+      lo: Math.min(...hs.map((x) => x.temp)),
+      hi: Math.max(...hs.map((x) => x.temp)),
+      dir: meanDir(hs.map((x) => x.dir), hs.map((x) => x.wind ?? 1)),
+      wind: Math.max(...hs.map((x) => x.wind ?? 0)),
+      gust: Math.max(...hs.map((x) => x.gust ?? 0)),
+      pop: sums.length ? Math.round((sums.filter((v) => v >= 0.3).length / sums.length) * 10) * 10 : null,
+      mm: sums.length ? [Math.min(...sums), Math.max(...sums)] : [0, 0],
+      sources: Math.max(...hs.map((x) => x.n)),
+      sunrise: raw.sun?.[key]?.rise,
+      sunset: raw.sun?.[key]?.set,
       el: elDay(key),
-    }));
+    };
+  });
 
-  return { today, now, periods, elToday: elDay(today), days, tomorrowKey: days[0]?.key };
+  return { today, now, periods, elToday: elDay(today), days, tomorrowKey: days[0]?.key, sourceCount: sources.length + (nc ? 1 : 0) };
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +500,7 @@ function buildModel(raw, nowMs) {
 const TOP_H = 356;
 const ROW_H = 58;
 const BOTTOM_Y = 364;
-const COLS = { day: 0, icon: 148, name: 214, temp: 340, wind: 460, pop: 616, mm: 684, sun: 776, el: 862 };
+const COLS = { day: 0, icon: 148, name: 214, temp: 340, wind: 460, pop: 612, mm: 692, sun: 780, el: 866 };
 
 async function render(m) {
   await loadFont();
@@ -356,7 +518,7 @@ async function render(m) {
   // --week / --small): now at 3x3 blocks, periods 2x2, the 5 days 2x2
   const icon = await loadArt(`icons-week/${m.now.status}.png`);
   const iconW = icon ? icon.w * 3 : 0;
-  const tempW = await handTempWidth(3, m.now.temp);
+  const tempW = digiWidth(9, m.now.temp);
   const feels = `Känns som ${deg(m.now.feels)}`;
   const textW = Math.max(tempW, widthN(2, feels), widthN(2, `Kl. ${m.now.hour}`, true));
   const blockX = PX + Math.round((PW - (iconW + 24 + textW)) / 2);
@@ -367,8 +529,8 @@ async function render(m) {
   const nowName = nameOf(m.now.status);
   centerText(c, 2, PX + PW / 2, PY + upperH + 2, nowName, { bold: widthN(2, nowName, true) <= PW - 12 });
   textN(c, 2, tx, ty, `Kl. ${m.now.hour}`, { bold: true });
-  await handTemp(c, 3, tx, ty + 36, m.now.temp);
-  textN(c, 2, tx, ty + 36 + 72 + 6, feels);
+  digiTemp(c, 9, tx, ty + 40, m.now.temp);
+  textN(c, 2, tx, ty + 40 + 63 + 10, feels);
   // electricity today
   const ey = PY + PH - 80;
   dotted(c, PX + 10, PX + PW - 10, ey);
@@ -422,8 +584,10 @@ async function render(m) {
     if (typeof d.pop === "number") textN(c, 2, COLS.pop, mid - 16, `${Math.round(d.pop)}%`);
     const [a, b] = d.mm;
     textN(c, 2, COLS.mm, mid - 16, fmtMm(a) === fmtMm(b) ? fmtMm(a) : `${fmtMm(a)}–${fmtMm(b)}`);
-    textN(c, 1, COLS.sun, mid - 16, `Upp ${hm(d.sunrise)}`);
-    textN(c, 1, COLS.sun, mid, `Ned ${hm(d.sunset)}`);
+    if (d.sunrise && d.sunset) {
+      textN(c, 1, COLS.sun, mid - 16, `Upp ${hm(d.sunrise)}`);
+      textN(c, 1, COLS.sun, mid, `Ned ${hm(d.sunset)}`);
+    }
     if (d.el) {
       textN(c, 2, COLS.el, y0 + 4, `${Math.round(d.el.lo)}–${Math.round(d.el.hi)}`);
       textN(c, 1, COLS.el, y0 + 38, `snitt ${Math.round(d.el.avg)}`);
@@ -442,26 +606,44 @@ async function main() {
   const nowMs = Date.now();
   const live = await getLiveData();
   const ageMin = live?.generated_at ? (nowMs - Date.parse(live.generated_at)) / 60000 : Infinity;
-  let raw = live?.raw ?? null;
+  let raw = live?.raw?.sources ? live.raw : null;
   let generatedAt = live?.generated_at ?? null;
 
   if (!raw || ageMin >= MIN_INTERVAL_MINUTES || process.env.FORCE_FETCH === "true") {
-    try {
-      const today = dayKey(nowMs);
-      const tomorrow = dayKey(Date.parse(`${today}T12:00:00Z`) + 86400000);
-      const [fc, ranges, el] = await Promise.all([fetchForecast(), fetchRanges(), fetchEl([today, tomorrow])]);
-      raw = { fc, ranges, el: el.length ? el : (live?.raw?.el ?? []) };
+    const today = dayKey(nowMs);
+    const tomorrow = dayKey(Date.parse(`${today}T12:00:00Z`) + 86400000);
+    const [rSmhi, rMet, rNow, rOm, rEl] = await Promise.allSettled([smhi(), metYr(), metNowcast(), openMeteoModels(), fetchEl([today, tomorrow])]);
+    const fresh = [];
+    for (const r of [rSmhi, rMet]) if (r.status === "fulfilled" && r.value.hours.length) fresh.push(r.value);
+    if (rOm.status === "fulfilled") fresh.push(...rOm.value.sources);
+    // a source that failed this time keeps its last data for up to 6 hours
+    const oldOk = live?.raw?.sources && ageMin < 6 * 60;
+    const names = ["SMHI", "MET (Yr)", ...MODELS.map((m) => m.name)];
+    const sources = names
+      .map((n) => fresh.find((x) => x.name === n) ?? (oldOk ? live.raw.sources.find((x) => x.name === n) : null))
+      .filter(Boolean);
+    for (const [r, n] of [[rSmhi, "SMHI"], [rMet, "MET (Yr)"], [rNow, "MET nowcast"], [rOm, "Open-Meteo"], [rEl, "elpris"]])
+      if (r.status === "rejected") console.error(`forecast-gb: ${n} failed: ${r.reason?.message ?? r.reason}`);
+    if (sources.length) {
+      raw = {
+        sources,
+        nowcast: rNow.status === "fulfilled" ? rNow.value.now : null,
+        sun: rOm.status === "fulfilled" ? rOm.value.sun : (live?.raw?.sun ?? {}),
+        el: rEl.status === "fulfilled" && rEl.value.length ? rEl.value : (live?.raw?.el ?? []),
+      };
       generatedAt = new Date(nowMs).toISOString();
-      console.log(`forecast-gb: fetched - ${Object.keys(ranges).length} days with a model range, ${el.length} quarter prices`);
-    } catch (err) {
-      if (!raw) throw err;
-      console.error(`forecast-gb: fetch failed - redrawing the last data: ${err.message}`);
+      console.log(`forecast-gb: ${sources.map((x) => x.name).join(", ")}${raw.nowcast ? " + MET nowcast" : ""}`);
+    } else if (!raw) {
+      throw new Error("no weather source answered");
+    } else {
+      console.error("forecast-gb: no source answered - redrawing the last data");
     }
   } else {
     console.log(`forecast-gb: last fetch ${ageMin.toFixed(1)} min ago - redrawing it`);
   }
 
-  const png = await render(buildModel(raw, nowMs));
+  const model = buildModel(raw, nowMs);
+  const png = await render(model);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "forecast.png"), png);
   const data = {
@@ -470,10 +652,12 @@ async function main() {
     generated_at: generatedAt,
     drawn_at: new Date(nowMs).toISOString(),
     image_url: `${BASE_URL}/forecast.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`,
+    source_count: model.sourceCount,
+    source_names: [...raw.sources.map((x) => x.name), ...(raw.nowcast ? ["MET nowcast"] : [])],
     raw,
   };
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify(data));
-  console.log("forecast-gb: picture drawn");
+  console.log(`forecast-gb: picture drawn (${model.sourceCount} sources)`);
 }
 
 main().catch((err) => {

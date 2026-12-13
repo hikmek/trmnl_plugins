@@ -2,13 +2,13 @@
 
 Today + the next 5 days for Gråbo on TRMNL, laid out like SMHI's app, in
 Game Boy pixel style with your own weather drawings (from weather-gb's
-`art/`) and handwritten digits. Sized for TRMNL X: one 980x680 1-bit picture.
+`art/`) and chunky digital pixel digits for the big temperature. Sized for TRMNL X: one 980x680 1-bit picture.
 
 ## Top: today
 
 - "Gråbo" and the date.
 - Now: your drawing (the chunky `icons-week` set at 3x3 blocks), "Kl. 19",
-  the temperature in your handwritten digits and "Känns som".
+  the temperature in digital Game Boy digits, "Känns som" and the weather name.
 - Four periods from the current one (Kväll 18-24, Natt 0-6, Fm 6-12,
   Em 12-18): drawing, temperature, känns som, a pixel wind arrow (pointing
   where the wind blows, like SMHI's), wind (gusts) in m/s and mm. The
@@ -25,10 +25,22 @@ tomorrow's prices around 13:00 - later days have none yet ("–").
 
 ## Data
 
-Open-Meteo (best match - MET Nordic for Sweden) for the weather, its
-multi-model daily precipitation for the mm range, elprisetjustnu.se for the
-prices. Fetched at most every ~15 min; the picture is redrawn every run (so
-the hour and periods stay right). All raw data is kept in `data.json`.
+Up to 8 sources vote, hour by hour: SMHI, MET/Yr (locationforecast) and five
+Open-Meteo models (ECMWF, ICON, GFS, MET Nordic, DMI - the last two reach
+about 2.5 days), plus MET's radar nowcast for "now".
+
+- Weather (drawing + name): majority; ties go to the source listed first.
+  A period or day shows the wettest weather if it's wet for a good part of
+  it (a third of the period, 3+ daytime hours), else the most common.
+- Temperature, wind, gusts and mm: the middle value. "Känns som": wind chill
+  from the voted temperature and wind (as SMHI) when it's cold and windy.
+- Risk: the share of sources with at least 0.3 mm that day.
+- MM: the lowest-highest day total among the sources.
+- Electricity: Nord Pool SE3 via elprisetjustnu.se (today; tomorrow from ~13:00).
+
+Fetched at most every ~15 min; a source that fails keeps its last data for up
+to 6 hours. The picture is redrawn every run. The title bar shows how many
+sources answered.
 
 ## TRMNL setup
 
