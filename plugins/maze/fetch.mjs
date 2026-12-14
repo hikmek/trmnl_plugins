@@ -1,7 +1,7 @@
 // maze: one famous or infamous maze a day - from the real world, myth, film
 // and computer games - in Game Boy pixel style for TRMNL X.
 //
-// 30 mazes (mazes.mjs) in a fixed order, a new one every day at midnight
+// 100 mazes (mazes.mjs) in a fixed order, a new one every day at midnight
 // (Stockholm time), then round again. Each picture is drawn by draw.mjs: an
 // own pixel interpretation of the type of maze, not a copy of the real plan.
 // Beside it: name, place or game, year and a short fact.
@@ -14,7 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { loadFont, createCanvas, drawText, fillRect, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
+import { loadFont, hasGlyph, createCanvas, drawText, fillRect, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 import { MAZES } from "./mazes.mjs";
 import { drawMaze, PW, PH } from "./draw.mjs";
 
@@ -48,8 +48,13 @@ function dotted(c, x0, x1, y) {
 const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms));
 const dayNumber = (key) => Math.round((Date.parse(`${key}T12:00:00Z`) - Date.parse(`${START}T12:00:00Z`)) / 86400000);
 
-async function render(m, nr, seed) {
+// Letters the pixel font lacks (ř, è ...) fall back to the plain letter.
+const forFont = (s) =>
+  [...s].map((ch) => (hasGlyph(ch) ? ch : ch.normalize("NFD").replace(/[\u0300-\u036f]/g, ""))).filter((ch) => [...ch].every(hasGlyph)).join("");
+
+async function render(m0, nr, seed) {
   await loadFont();
+  const m = { ...m0, name: forFont(m0.name), where: forFont(m0.where), when: forFont(m0.when), fact: forFont(m0.fact) };
   const c = createCanvas(W, H);
 
   // header
@@ -59,7 +64,7 @@ async function render(m, nr, seed) {
   textN(c, 2, W - 8 - textWidth(right) * 2, 2, right, { v: 0 });
 
   // picture, framed
-  const pic = drawMaze(m, seed);
+  const pic = drawMaze(m0, seed);
   for (let y = 0; y < PH; y++)
     for (let x = 0; x < PW; x++)
       if (pic.px[y * PW + x]) for (let d = 0; d < 4; d++) setPixel(c, PIC_X + x * 2 + (d & 1), PIC_Y + y * 2 + (d >> 1));
@@ -100,6 +105,7 @@ async function main() {
     plugin: "maze",
     date: today,
     number: n + 1,
+    total: MAZES.length,
     name: m.name,
     where: m.where,
     when: m.when,

@@ -3,7 +3,7 @@
   maze plugin. Polling URL:
     https://hikmek.github.io/trmnl_plugins/maze/data.json
 
-  Dagens labyrint: one famous or infamous maze a day (30 in turn), one
+  Dagens labyrint: one famous or infamous maze a day (100 in turn), one
   ready-made Game Boy style picture (fetch.mjs) sized for TRMNL X, shown 1:1
   (scaled down only if it doesn't fit).
 {%- endcomment -%}
@@ -26,5 +26,5 @@
 <div class="title_bar">
   <span class="title">Dagens labyrint</span>
   <span class="instance" style="margin-left: 8px; margin-right: auto;">{{ name }}</span>
-  <span class="instance" style="margin-left: 0;">Nr {{ number }} av 30 · Data uppdaterad kl {{ gen_hm }} {{ gen_when }}</span>
+  <span class="instance" style="margin-left: 0;">Nr {{ number }} av {{ total | default: 100 }} · Data uppdaterad kl {{ gen_hm }} {{ gen_when }}</span>
 </div>

@@ -149,6 +149,31 @@ function hedge(c, m, r) {
       if (!g.in(i, j - 1)) rect(c, x, y, cs + wt, wt);
       if (m.look === "snow") for (let k = 0; k < 3; k++) if (r() < 0.5) set(c, x + 3 + Math.floor(r() * (cs - 4)), y + 3 + Math.floor(r() * (cs - 4)));
     }
+  // optional: the way from the entrance to the middle, dotted (A*, Micromouse ...)
+  if (m.solve) {
+    const prev = new Map([[`${ci},${ej}`, null]]);
+    const q = [[ci, ej]];
+    while (q.length) {
+      const [i, j] = q.shift();
+      if (i === ci && j === cj) break;
+      for (const [a, b2] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]])
+        if (g.in(a, b2) && g.isOpen(i, j, a, b2) && !prev.has(`${a},${b2}`)) {
+          prev.set(`${a},${b2}`, [i, j]);
+          q.push([a, b2]);
+        }
+    }
+    let cur = [ci, cj];
+    while (cur) {
+      const p0 = prev.get(`${cur[0]},${cur[1]}`);
+      const x0 = ox + cur[0] * cs + cs / 2 + 1, y0 = oy + cur[1] * cs + cs / 2 + 1;
+      if (p0) {
+        const x1 = ox + p0[0] * cs + cs / 2 + 1, y1 = oy + p0[1] * cs + cs / 2 + 1;
+        for (let t = 0; t <= 1; t += 1 / cs) if (Math.round(t * cs) % 2 === 0) rect(c, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 2, 2);
+      }
+      cur = p0;
+    }
+    disc(c, ox + cj * cs + cs / 2 + 1, oy + cj * cs + cs / 2 + 1, Math.max(2, cs / 3));
+  }
   // entrance arrow
   const ax = ox + ci * cs + cs / 2 + 1, ay = oy + (ej + 1) * cs + 4;
   if (ay < PH - 4) sprite(c, ["..#..", ".###.", "#.#.#", "..#.."], ax - 2, Math.min(ay, PH - 5));
@@ -165,13 +190,17 @@ function hedge(c, m, r) {
 }
 
 // Unicursal concentric labyrinth (one path, no choices) in the given shape.
-function rings(c, m) {
+function rings(c, m, r) {
   const n = m.rings ?? 7;
+  // which way the entrance faces (varies per maze) and how walls look:
+  // stones (trojaborg), carved (thin lines in rock / on walls), turf (thick banks)
+  const rot = Math.floor(r() * 4);
+  const look = m.look ?? "plain";
   const cx = PW / 2, cy = PH / 2 - 4;
   const R = 148;
   const centreR = n > 9 ? 26 : 34;
   const step = (R - centreR) / n;
-  const wt = Math.max(2, Math.round(step * 0.35));
+  const wt = look === "carved" ? 2 : look === "turf" ? Math.max(3, Math.round(step * 0.55)) : Math.max(2, Math.round(step * 0.35));
   const metric = {
     circle: (x, y) => Math.hypot(x, y),
     square: (x, y) => Math.max(Math.abs(x), Math.abs(y)),
@@ -181,8 +210,10 @@ function rings(c, m) {
   const gap = step * 0.9;
   for (let y = 0; y < PH; y++)
     for (let x = 0; x < PW; x++) {
-      const dx = x - cx, dy = y - cy;
+      let dx = x - cx, dy = y - cy;
+      for (let k = 0; k < rot; k++) [dx, dy] = [dy, -dx];
       const d = metric(dx, dy);
+      const stone = look !== "stones" || (Math.floor((Math.atan2(dy, dx) + Math.PI) * (d / 6)) % 3 !== 0);
       if (d > R + wt) continue;
       // ring walls k = 0 (around the centre) .. n (outside)
       const k = Math.round((d - centreR) / step);
@@ -194,15 +225,15 @@ function rings(c, m) {
         // (the way in), then right, left ... - so the path snakes in, one way only
         const side = (n - k) % 2 === 0 ? -1 : 1;
         const inGap = dy > 0 && dx * side > wt / 2 && dx * side < wt / 2 + gap;
-        if (!inGap) set(c, x, y);
-      } else if (onBarrier) set(c, x, y);
+        if (!inGap && stone) set(c, x, y);
+      } else if (onBarrier && (look !== "stones" || Math.floor(d / 5) % 3 !== 0)) set(c, x, y);
     }
   // a rosette in the middle
   for (let a = 0; a < 6; a++) ring(c, cx + Math.cos((a * Math.PI) / 3) * 9, cy + Math.sin((a * Math.PI) / 3) * 9, 5, 1);
   disc(c, cx, cy, 3);
-  // way in
+  // way in (arrow only when it faces down)
   const ex = cx - wt / 2 - gap / 2;
-  sprite(c, ["..#..", ".###.", "#.#.#", "..#.."], ex - 2, Math.min(PH - 6, cy + metric(0, 1) * 0 + R + wt + 2));
+  if (rot === 0) sprite(c, ["..#..", ".###.", "#.#.#", "..#.."], ex - 2, Math.min(PH - 6, cy + R + wt + 2));
 }
 
 // Symmetric arcade-style maze with outlined walls and dots (no characters).
@@ -410,7 +441,7 @@ function corridor(c, m, r) {
   for (let y = Math.ceil(e.y1) + 3; y < PH; y += 6) for (let x = 0; x < PW; x += 12) set(c, x + (y % 12 ? 6 : 0), y);
   const f = frames[Math.min(1, depth - 1) + 1];
   const mx = cx, my = (f.y0 + f.y1) / 2;
-  if (m.look === "wire") {
+  if (m.eye) {
     // a flying eye
     ring(c, mx, my, 22, 2);
     disc(c, mx + 6, my, 8);
@@ -484,16 +515,160 @@ function woods(c, r) {
   sprite(c, arrows.right, ox + (B - 1) * ts + 12, oy + mid * ts + 8, 2);
 }
 
+
+// Morris water maze: a round pool, no walls, a hidden platform.
+function pool(c, r) {
+  const cx = PW / 2, cy = PH / 2, R = 140;
+  ring(c, cx, cy, R, 3);
+  for (let y = -R; y <= R; y += 7)
+    for (let x = -R; x <= R; x += 14) {
+      const xx = x + ((y / 7) % 2 ? 7 : 0);
+      if (xx * xx + y * y < (R - 10) ** 2) rect(c, cx + xx, cy + y, 4, 1);
+    }
+  const px = cx + 50, py = cy - 40;
+  for (let k = 0; k < 360; k += 20) set(c, px + Math.cos((k * Math.PI) / 180) * 14, py + Math.sin((k * Math.PI) / 180) * 14);
+  // the swim path: a wobbly line that finds the platform
+  let x = cx - 90, y = cy + 70;
+  for (let k = 0; k < 60; k++) {
+    const nx = x + (px - x) * 0.09 + (r() - 0.5) * 14, ny = y + (py - y) * 0.09 + (r() - 0.5) * 14;
+    line(c, x, y, nx, ny);
+    x = nx;
+    y = ny;
+  }
+  sprite(c, [".##..", "####.", "#####", ".##.#"], cx - 96, cy + 64, 3);
+}
+
+// 10 PRINT: a grid of random / and \ - an endless maze from one line of BASIC.
+function tenPrint(c, r) {
+  const s = 14, n = Math.floor(PW / s), m2 = Math.floor((PH - 20) / s);
+  for (let j = 0; j < m2; j++)
+    for (let i = 0; i < n; i++) {
+      const x = 2 + i * s, y = 2 + j * s;
+      if (r() < 0.5) { line(c, x, y, x + s, y + s); line(c, x + 1, y, x + s, y + s - 1); }
+      else { line(c, x + s, y, x, y + s); line(c, x + s - 1, y, x, y + s - 1); }
+    }
+  text(c, 2, PH - 17, "10 PRINT CHR$(205.5+RND(1));:GOTO 10");
+}
+
+// A grid of square rooms with hatches between them (Cube, The Crystal Maze ...).
+function rooms(c, r) {
+  const n = 5, cs = 58, ox = Math.floor((PW - n * cs) / 2), oy = Math.floor((PH - n * cs) / 2);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x = ox + i * cs, y = oy + j * cs;
+      outline(c, x + 2, y + 2, cs - 4, cs - 4, 2);
+      if (i < n - 1) { rect(c, x + cs - 4, y + cs / 2 - 6, 6, 12, 0); outline(c, x + cs - 5, y + cs / 2 - 7, 8, 14, 1); }
+      if (j < n - 1) { rect(c, x + cs / 2 - 6, y + cs - 4, 12, 6, 0); outline(c, x + cs / 2 - 7, y + cs - 5, 14, 8, 1); }
+      const kind = Math.floor(r() * 5);
+      if (kind === 0) for (let k = 8; k < cs - 8; k += 6) line(c, x + 8, y + k, x + cs - 8, y + k, { dotted: true }); // trap
+      if (kind === 1) disc(c, x + cs / 2, y + cs / 2, 8);
+      if (kind === 2) for (let k = 0; k < 4; k++) sprite(c, ["#.#", ".#.", "#.#"], x + 12 + k * 9, y + cs / 2 - 2, 1);
+    }
+}
+
+// A text adventure on a green-screen... in black and white.
+function textAdv(c, m) {
+  const lines = m.lines ?? [];
+  lines.forEach((l, k) => text(c, 6, 10 + k * 18, l));
+  rect(c, 6 + textWidth(lines[lines.length - 1] ?? "") + 2, 10 + (lines.length - 1) * 18 + 2, 8, 13);
+}
+
+// Lattice: a grid of boxes where some sides are missing (Amidar, The Witness).
+function lattice(c, r, m) {
+  const n = m.n ?? 7, cs = Math.floor(280 / n), ox = Math.floor((PW - n * cs) / 2), oy = Math.floor((PH - n * cs) / 2);
+  const wt = m.thick ? 6 : 2;
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      if (i < n && (j === 0 || j === n || r() < 0.7)) rect(c, ox + i * cs, oy + j * cs, cs + wt, wt);
+      if (j < n && (i === 0 || i === n || r() < 0.55)) rect(c, ox + i * cs, oy + j * cs, wt, cs + wt);
+    }
+  if (m.thick) {
+    // a drawn line from start circle to the exit nub
+    disc(c, ox + 3, oy + n * cs + 3, 9);
+    rect(c, ox + n * cs, oy - 10, wt, 12);
+  }
+}
+
+// Dug tunnels in dotted earth (Dig Dug, Boulder Dash).
+function dirt(c, r, m) {
+  for (let y = 0; y < PH; y++) for (let x = 0; x < PW; x++) if ((x * 7 + y * 13) % 5 === 0 || ((x + y) % 2 === 0 && y % 4 === 0)) set(c, x, y);
+  // a few horizontal bands (layers)
+  for (const yy of [80, 160, 240]) for (let x = 0; x < PW; x += 2) set(c, x, yy);
+  let x = PW / 2, y = 6;
+  for (let k = 0; k < 9; k++) {
+    const horiz = k % 2 === 1;
+    const len = 30 + Math.floor(r() * 110);
+    const dir = r() < 0.5 ? -1 : 1;
+    for (let t = 0; t < len; t++) {
+      if (horiz) x = Math.max(14, Math.min(PW - 14, x + dir));
+      else y = Math.min(PH - 14, y + 1);
+      rect(c, x - 10, y - 10, 20, 20, 0);
+    }
+  }
+  if (m.look === "gems") for (let k = 0; k < 8; k++) sprite(c, ["..#..", ".#.#.", "#...#", ".#.#.", "..#.."], 20 + Math.floor(r() * (PW - 40)), 20 + Math.floor(r() * (PH - 40)), 2);
+  else sprite(c, ["..##..", ".####.", "#.##.#", "######", ".#..#."], x - 6, y - 5, 2);
+}
+
+// Fixed pillars + breakable blocks (Bomberman).
+function bomber(c, r) {
+  const B = 15, bs = 20, ox = Math.floor((PW - B * bs) / 2), oy = Math.floor((PH - 13 * bs) / 2);
+  for (let j = 0; j < 13; j++)
+    for (let i = 0; i < B; i++) {
+      const X = ox + i * bs, Y = oy + j * bs;
+      const edge = i === 0 || j === 0 || i === B - 1 || j === 12;
+      if (edge || (i % 2 === 0 && j % 2 === 0)) rect(c, X, Y, bs, bs);
+      else if (!(i < 3 && j < 3) && r() < 0.45) {
+        outline(c, X + 1, Y + 1, bs - 2, bs - 2, 1);
+        for (let k = 4; k < bs - 2; k += 5) line(c, X + 2, Y + k, X + bs - 3, Y + k);
+      }
+    }
+  disc(c, ox + bs * 1.5, oy + bs * 1.5, 6);
+  disc(c, ox + bs * 1.5 + 4, oy + bs * 1.5 - 6, 2);
+}
+
+// Sliding path tiles (the board game).
+function tiles(c, r) {
+  const n = 7, ts = 40, ox = Math.floor((PW - n * ts) / 2), oy = Math.floor((PH - n * ts) / 2);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const X = ox + i * ts, Y = oy + j * ts;
+      outline(c, X + 1, Y + 1, ts - 2, ts - 2, 1);
+      // walls around a path: straight, corner or T, randomly turned
+      const kind = Math.floor(r() * 3), rotq = Math.floor(r() * 4);
+      const open = [[true, false, true, false], [true, true, false, false], [true, true, true, false]][kind];
+      const o = open.map((_, k) => open[(k + 4 - rotq) % 4]); // N E S W
+      const w = 12, h = ts / 2 - 6;
+      rect(c, X + 4, Y + 4, w, w);
+      rect(c, X + ts - 4 - w, Y + 4, w, w);
+      rect(c, X + 4, Y + ts - 4 - w, w, w);
+      rect(c, X + ts - 4 - w, Y + ts - 4 - w, w, w);
+      if (!o[0]) rect(c, X + 4, Y + 4, ts - 8, w);
+      if (!o[1]) rect(c, X + ts - 4 - w, Y + 4, w, ts - 8);
+      if (!o[2]) rect(c, X + 4, Y + ts - 4 - w, ts - 8, w);
+      if (!o[3]) rect(c, X + 4, Y + 4, w, ts - 8);
+      void h;
+    }
+  // push-in arrows on the sides
+  for (const k of [1, 3, 5]) {
+    sprite(c, ["#####", ".###.", "..#.."], ox + k * ts + ts / 2 - 5, oy - 9, 2);
+    sprite(c, ["..#..", ".###.", "#####"], ox + k * ts + ts / 2 - 5, oy + n * ts + 3, 2);
+  }
+}
+
 export function drawMaze(m, seed) {
   const c = canvas();
   const r = rng(seed);
   switch (m.style) {
     case "hedge": hedge(c, m, r); break;
-    case "rings": rings(c, m); break;
+    case "rings": rings(c, m, r); break;
     case "arcade": arcade(c, r); break;
     case "entombed": blockMaze(c, r, { cols: 10, rows: 10, bs: 14, mirror: true, loops: 0.05 }); break;
     case "blocks":
       if (m.look === "temple") blockMaze(c, r, { cols: 9, rows: 9, bs: 16, loops: 0.18, dither: true, pillars: true, player: false });
+      else if (m.look === "giant") blockMaze(c, r, { cols: 5, rows: 5, bs: 28, loops: 0.05 });
+      else if (m.look === "city") blockMaze(c, r, { cols: 8, rows: 8, bs: 18, loops: 0.35, dither: true });
+      else if (m.look === "mirror") blockMaze(c, r, { cols: 10, rows: 10, bs: 14, loops: 0.12, dither: true, player: false });
+      else if (m.look === "castle") blockMaze(c, r, { cols: 6, rows: 6, bs: 24, loops: 0.3, dither: true });
       else blockMaze(c, r, { cols: 7, rows: 7, bs: 20, loops: 0.06 });
       break;
     case "berzerk": berzerk(c, r); break;
@@ -501,6 +676,14 @@ export function drawMaze(m, seed) {
     case "corridor": corridor(c, m, r); break;
     case "theseus": theseus(c, r); break;
     case "woods": woods(c, r); break;
+    case "pool": pool(c, r); break;
+    case "tenprint": tenPrint(c, r); break;
+    case "rooms": rooms(c, r); break;
+    case "textadv": textAdv(c, m); break;
+    case "lattice": lattice(c, r, m); break;
+    case "dirt": dirt(c, r, m); break;
+    case "bomber": bomber(c, r); break;
+    case "tiles": tiles(c, r); break;
     default: hedge(c, { shape: "rect" }, r);
   }
   return c;
