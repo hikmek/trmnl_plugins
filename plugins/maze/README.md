@@ -10,8 +10,9 @@ Maze, Labirinto della Masone, the Overlook Hotel maze, Pac-Man, Entombed,
 Maze War, Rogue, 3D Monster Maze, Wolfenstein 3D, Claude Shannon's maze mouse
 Theseus, Swedish trojaborgs (Visby, Tibble, Ulmekärr, Blå Jungfrun, Fröjel,
 Kuggören), Tolman's rats, Micromouse, A*, The Name of the Rose, Doom, Myst
-and more - no duplicates. A new one every day at midnight (Stockholm time);
-day 1 is 2026-12-14, then round again after 100 days.
+and more - no duplicates. Shown in a shuffled order (a fixed shuffle, seed 1690, so
+every maze comes once before any repeats); a new one every day at midnight
+(Stockholm time), round again after 100 days.
 
 Each picture is drawn by `draw.mjs` as an **own interpretation of the type of
 maze** - a hedge maze in the place's shape, a one-path church labyrinth, an

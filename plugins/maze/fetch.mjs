@@ -1,8 +1,8 @@
 // maze: one famous or infamous maze a day - from the real world, myth, film
 // and computer games - in Game Boy pixel style for TRMNL X.
 //
-// 100 mazes (mazes.mjs) in a fixed order, a new one every day at midnight
-// (Stockholm time), then round again. Each picture is drawn by draw.mjs: an
+// 100 mazes (mazes.mjs) in a shuffled order, a new one every day at
+// midnight (Stockholm time), then round again. Each picture is drawn by draw.mjs: an
 // own pixel interpretation of the type of maze, not a copy of the real plan.
 // Beside it: name, place or game, year and a short fact.
 //
@@ -43,6 +43,25 @@ function textN(c, n, x, y, s, { bold = false, v = 1 } = {}) {
 }
 function dotted(c, x0, x1, y) {
   for (let x = x0; x < x1; x += 4) for (let d = 0; d < 4; d++) setPixel(c, x + (d & 1), y + (d >> 1));
+}
+
+// The mazes are shown in a shuffled order (a fixed shuffle, so it's stable
+// from day to day): every maze once before any comes round again.
+const SHUFFLE_SEED = 1690; // Hampton Court
+function order() {
+  let a = SHUFFLE_SEED;
+  const r = () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const idx = MAZES.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) {
+    const j = Math.floor(r() * (i + 1));
+    [idx[i], idx[j]] = [idx[j], idx[i]];
+  }
+  return idx;
 }
 
 const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms));
@@ -95,16 +114,18 @@ async function main() {
   const nowMs = Date.now();
   const today = dayKey(nowMs);
   // MAZE_INDEX=0..29 shows a given maze (for testing)
-  const n = process.env.MAZE_INDEX ? Number(process.env.MAZE_INDEX) : ((dayNumber(today) % MAZES.length) + MAZES.length) % MAZES.length;
+  const ord = order();
+  const day = ((dayNumber(today) % ord.length) + ord.length) % ord.length; // place in the shuffled order
+  const n = process.env.MAZE_INDEX ? Number(process.env.MAZE_INDEX) : ord[day];
   const m = MAZES[n];
   const seed = 1000 + n * 7919; // same picture every time this maze comes round
-  const png = await render(m, n + 1, seed);
+  const png = await render(m, process.env.MAZE_INDEX ? n + 1 : day + 1, seed);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "maze.png"), png);
   const data = {
     plugin: "maze",
     date: today,
-    number: n + 1,
+    number: (process.env.MAZE_INDEX ? n : day) + 1,
     total: MAZES.length,
     name: m.name,
     where: m.where,
@@ -113,7 +134,7 @@ async function main() {
     image_url: `${BASE_URL}/maze.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`,
   };
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify(data));
-  console.log(`maze: day ${n + 1}/${MAZES.length} - ${m.name}`);
+  console.log(`maze: day ${day + 1}/${MAZES.length} - ${m.name}`);
 }
 
 main().catch((err) => {
