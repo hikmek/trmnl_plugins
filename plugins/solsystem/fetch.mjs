@@ -1,7 +1,7 @@
 // solsystem: one body a day from our solar system - the Sun, then Merkurius
 // out to Neptunus, then round again - as a shaded Game Boy pixel sphere with
 // its typical features, beside it the facts in small pixel text and a
-// "Visste du?" about what it would take for humans to live there.
+// "Fakta" about what it would take for humans to live there.
 // A new one at midnight Stockholm time.
 //
 // No network needed. Output (GitHub Pages):
@@ -56,7 +56,7 @@ async function render(m, nr) {
     for (let x = 0; x < GW; x++)
       if (pic.px[y * GW + x]) fillRect(c, x * PX, PIC_Y + y * PX, PX, PX);
 
-  // small text column: the name, its place from the Sun, the facts, "Visste du?"
+  // small text column: the name, its place from the Sun, the facts, "Fakta"
   let y = PIC_Y;
   fillRect(c, TX, y, TW, 20);
   textN(c, 1, TX + 4, y + 2, "SOLSYSTEMET", { bold: true, v: 0 });
@@ -78,40 +78,64 @@ async function render(m, nr) {
     lines.forEach((l, i) => textN(c, 1, TX + 96, y + i * LINE_H, l));
     y += LINE_H * lines.length + 4;
   }
-  // size compared with Earth: two circles, scaled so Jupiter still fits
-  y += 6;
-  textN(c, 1, TX, y, "Storlek jämfört med jorden", { bold: true });
-  y += LINE_H + 6;
-  const unit = 6; // Earth radius in px (Jupiter: 11x = 66)
-  const rEarth = unit, rPlanet = m.star ? 70 : Math.max(2, Math.round(unit * m.earths));
-  const cyc = y + Math.max(rPlanet, rEarth);
-  const circle = (cx, r) => {
-    for (let a = 0; a < 720; a++) {
-      const t = (a * Math.PI) / 360;
-      setPixel(c, Math.round(cx + Math.cos(t) * r), Math.round(cyc + Math.sin(t) * r));
-    }
-  };
-  circle(TX + rEarth + 2, rEarth);
-  textN(c, 1, TX, cyc + Math.max(rPlanet, rEarth) + 4, "Jorden");
-  if (m.star) {
-    // the Sun is 109 Earths wide: only a slice of its edge fits
-    for (let a = 0; a < 2000; a++) {
-      const t = Math.PI * 0.62 + (a / 2000) * Math.PI * 0.76;
-      const R = 600, x = TX + 70 + R + Math.cos(t) * R, yy = cyc + Math.sin(t) * R * 0.12;
-      if (x < W) setPixel(c, Math.round(x), Math.round(yy));
-    }
-    textN(c, 1, TX + 80, cyc + Math.max(rPlanet, rEarth) + 4, "Solen: 109 jordar bred");
-  } else if (m.earths !== 1) {
-    const px = TX + 64 + rPlanet;
-    circle(px, rPlanet);
-    const label = forFont(m.name);
-    textN(c, 1, Math.max(TX + 56, Math.round(px - textWidth(label) / 2)), cyc + Math.max(rPlanet, rEarth) + 4, label);
+  // the whole solar system in a row, true to size against each other: the
+  // Sun's edge on the left, then the 8 planets; today's one filled in black
+  // with an arrow. Drawn on a 2 px grid so it stays chunky.
+  y += 4;
+  textN(c, 1, TX, y, "I solsystemet", { bold: true });
+  y += LINE_H + 2;
+  {
+    const G = 2; // screen px per unit
+    const dot = (ux, uy) => fillRect(c, TX + ux * G, y + uy * G, G, G);
+    const disc = (cx, cy, r, filled) => {
+      for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++)
+        for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+          const d = Math.hypot(dx, dy);
+          if (d <= r + 0.35 && (filled || d > r - 1.1)) dot(cx + dx, cy + dy);
+        }
+    };
+    const unitsW = Math.floor(TW / G) - 1;
+    const E = 1.1; // Earth radius in units
+    const sizes = PLANETS.filter((p) => !p.star).map((p) => Math.max(1.6, p.earths * E));
+    const half = (k) => (k === 5 ? sizes[k] * 1.8 : sizes[k]); // Saturn's rings are wider
+    const sunEdge = 7;
+    const used = sunEdge + sizes.reduce((a, _, k) => a + 2 * half(k), 0);
+    const gap = (unitsW - used - 3) / sizes.length;
+    const mid = 16; // centre line in units
+    // the Sun: a slice of a huge disc, checkered, with a few rays
+    const SR = 90;
+    for (let uy = mid - 14; uy <= mid + 14; uy++)
+      for (let ux = 0; ux <= sunEdge; ux++) {
+        const d = Math.hypot(ux - (sunEdge - SR), uy - mid);
+        if (d <= SR && (m.star || d > SR - 1 || (ux + uy) % 2 === 0)) dot(ux, uy);
+      }
+    let ux = sunEdge;
+    let markX = m.star ? 3 : -1, markR = mid;
+    sizes.forEach((r, k) => {
+      ux += gap + half(k);
+      const cx = Math.round(ux), isToday = m.nr === k + 1;
+      disc(cx, mid, r, isToday);
+      if (k === 5) for (let a = 0; a < 360; a += 3) { // Saturn's ring
+        const t = (a * Math.PI) / 180;
+        const rx = r * 1.8, ry = r * 0.45;
+        const px = Math.round(cx + Math.cos(t) * rx), py = Math.round(mid + Math.sin(t) * ry);
+        if (Math.hypot(px - cx, py - mid) > r || Math.sin(t) > 0) dot(px, py);
+      }
+      if (isToday) { markX = cx; markR = r; }
+      ux += half(k);
+    });
+    // arrow under today's body
+    const ay = Math.max(mid + Math.ceil(markR) + 3, mid + 4);
+    for (let k = 0; k < 4; k++) for (let dx = -k; dx <= k; dx++) dot(markX + dx, ay + k);
+    y += (ay + 5) * G;
+    const label = m.star ? "Solen - allt kretsar kring den" : `${forFont(m.name)} - nr ${m.nr} av 8`;
+    textN(c, 1, Math.min(W - textWidth(label), Math.max(TX, TX + markX * G - textWidth(label) / 2)), y, label);
+    y += LINE_H + 10;
   }
-  y = cyc + Math.max(rPlanet, rEarth) + LINE_H + 14;
-  // Visste du?
+  // Fakta
   for (let x = TX; x < W; x += 4) fillRect(c, x, y, 2, 1);
   y += 10;
-  textN(c, 1, TX, y, "Visste du?", { bold: true });
+  textN(c, 1, TX, y, "Fakta", { bold: true });
   y += LINE_H + 2;
   const room = Math.floor((PIC_Y + GH * PX - y) / LINE_H);
   for (const l of wrap(forFont(m.fact), TW - 2, room)) {

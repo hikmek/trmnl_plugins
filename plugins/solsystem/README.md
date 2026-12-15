@@ -5,7 +5,7 @@ Jorden, Mars, Jupiter, Saturnus, Uranus, Neptunus - sedan runt igen (byter vid
 midnatt, svensk tid).
 
 Bredvid bilden: diameter, avstånd, år, dygn, månar, temperatur, storlek jämfört
-med jorden och "Visste du?" om vad som krävs för att människor ska kunna bo där.
+med jorden och fakta om vad som krävs för att människor ska kunna bo där.
 
 - `planets.mjs` - fakta och pixelritningar (egen tolkning, ingen nedladdad bild)
 - `fetch.mjs` - ritar `public/solsystem/planet.png` (980x680, 1-bit) och `data.json`
