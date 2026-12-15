@@ -148,10 +148,16 @@ jobs:
         continue-on-error: true
         run: node plugins/storst-orden/fetch.mjs
 
+      # --- Plugin #12: kafka (a daily Game Boy portrait of a character from
+      #     Franz Kafka's stories; no network) ---
+      - name: Fetch kafka data
+        continue-on-error: true
+        run: node plugins/kafka/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin12 data
+      # - name: Fetch plugin13 data
       #   continue-on-error: true
-      #   run: node plugins/plugin12/fetch.mjs
+      #   run: node plugins/plugin13/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -188,7 +194,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -216,6 +222,7 @@ jobs:
             <li><a href="forecast-gb/data.json">forecast-gb/data.json</a></li>
             <li><a href="maze/data.json">maze/data.json</a></li>
             <li><a href="storst-orden/data.json">storst-orden/data.json</a></li>
+            <li><a href="kafka/data.json">kafka/data.json</a></li>
           </ul>
           </body></html>
           EOF
