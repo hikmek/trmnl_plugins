@@ -154,10 +154,16 @@ jobs:
         continue-on-error: true
         run: node plugins/kafka/fetch.mjs
 
+      # --- Plugin #13: solsystem (the Sun or a planet a day, Game Boy pixel
+      #     sphere plus facts; no network) ---
+      - name: Fetch solsystem data
+        continue-on-error: true
+        run: node plugins/solsystem/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin13 data
+      # - name: Fetch plugin14 data
       #   continue-on-error: true
-      #   run: node plugins/plugin13/fetch.mjs
+      #   run: node plugins/plugin14/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -194,7 +200,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -223,6 +229,7 @@ jobs:
             <li><a href="maze/data.json">maze/data.json</a></li>
             <li><a href="storst-orden/data.json">storst-orden/data.json</a></li>
             <li><a href="kafka/data.json">kafka/data.json</a></li>
+            <li><a href="solsystem/data.json">solsystem/data.json</a></li>
           </ul>
           </body></html>
           EOF
