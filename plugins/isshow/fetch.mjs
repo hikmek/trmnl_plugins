@@ -132,29 +132,26 @@ function drawScene() {
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
     if (x * x + y * y <= 25) set(90 + x, 31 + y, (x - 2) * (x - 2) + (y + 1) * (y + 1) <= 16 ? 1 : 0);
   }
-  // the flying cat: white, wings spread, sailing over the forest
+  // the flying cat: small and white, pointy ears, a tail curled up, a little
+  // wing on its back - flying towards the moon
   {
     const cat = [
-      "..##.......................",
-      "..###......................",
-      "...####....................",
-      "...######..............#.#.",
-      "....#######............###.",
-      ".....########.........#####",
-      "......########........#.#.#",
-      "#......#######.......######",
-      "##......######.....######..",
-      ".##..##############.###....",
-      "..####################.....",
-      "......###############......",
-      ".......##.......##.##......",
-      "......##.........#..#......",
+      ".........##....",
+      "#...#...###....",
+      "##.##..####..#.",
+      "#####.###....#.",
+      "#####........#.",
+      "#############..",
+      ".############..",
+      "..##########...",
+      "..#.#....#.#...",
     ];
-    const ox = 4, oy = 28;
-    cat.forEach((row, y) => [...row].forEach((v, x) => { if (v === "#") set(ox + x, oy + y, 0); }));
-    // ink details: the eyes, wing feathers, the line between wing and body
-    for (const [x, y] of [[24, 5], [26, 5], [25, 7]]) set(ox + x, oy + y, 1);
-    for (const [x, y] of [[4, 2], [6, 4], [8, 6], [10, 8], [5, 4], [7, 6], [9, 8]]) set(ox + x, oy + y, 1);
+    // flipped so it flies to the right, towards the moon
+    const ox = 10, oy = 31, wcat = cat[0].length;
+    cat.forEach((row, y) => [...row].forEach((v, x) => { if (v === "#") set(ox + wcat - 1 - x, oy + y, 0); }));
+    const fx = (x) => ox + wcat - 1 - x;
+    set(fx(1), oy + 3, 1); set(fx(3), oy + 3, 1); // eyes
+    for (const [x, y] of [[-1, 3], [-2, 3], [-1, 5], [-2, 5]]) set(fx(x), oy + y, 0); // whiskers
   }
   // everyone in a row on the ice, as in the photo, in a pool of light
   const places = SKATERS.map((_, i) => [i, [12, 31, 50, 69, 88][i], [91, 94, 90, 93, 95][i]]);

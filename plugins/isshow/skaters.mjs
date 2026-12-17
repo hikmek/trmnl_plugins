@@ -88,7 +88,15 @@ function figure(s, { arms = "up", legs = "stand", dir = 1 }) {
   rect(-3, top, 3, sh - 1, WT);
   put(-1, top + 3, K); put(1, top + 3, K); // eyes
   if (s.glasses) { put(-2, top + 2, K); put(2, top + 2, K); } // glasses rims beside the eyes
-  if (s.beard) { put(-2, top + 4, K); put(2, top + 4, K); put(-1, top + 5, K); put(1, top + 5, K); put(0, top + 5, K); put(-2, top + 5, K); put(2, top + 5, K); }
+  if (s.beard) {
+    // a full beard: cheeks and chin dark, a small gap for the mouth, and the
+    // beard reaching down over the collar
+    for (let x = -3; x <= 3; x++) { put(x, top + 5, K); put(x, top + 6, K); }
+    put(-2, top + 4, K); put(2, top + 4, K); // sideburns down the cheeks
+    put(-1, top + 5, WT); put(0, top + 5, WT); put(1, top + 5, WT); // the mouth
+    for (let x = -2; x <= 2; x++) put(x, sh, K);
+    for (let x = -1; x <= 1; x++) put(x, sh + 1, K);
+  }
   else put(0, top + 5, K); // a little smile
   if (s.hair === "short") for (let x = -3; x <= 3; x++) put(x, top, K);
   if (s.hair === "dark") { for (let x = -3; x <= 3; x++) { put(x, top, K); put(x, top + 1, K); } put(-3, top + 2, K); put(3, top + 2, K); put(-4, top + 2, K); put(4, top + 2, K); }
