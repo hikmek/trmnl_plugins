@@ -132,26 +132,24 @@ function drawScene() {
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
     if (x * x + y * y <= 25) set(90 + x, 31 + y, (x - 2) * (x - 2) + (y + 1) * (y + 1) <= 16 ? 1 : 0);
   }
-  // the flying cat: small and white, pointy ears, a tail curled up, a little
-  // wing on its back - flying towards the moon
+  // the flying cat: a white cat stretched out like a superhero, front paws
+  // forward, tail streaming behind, speed lines - flying towards the moon
   {
     const cat = [
-      ".........##....",
-      "#...#...###....",
-      "##.##..####..#.",
-      "#####.###....#.",
-      "#####........#.",
-      "#############..",
-      ".############..",
-      "..##########...",
-      "..#.#....#.#...",
+      "...........#...#..",
+      "...........##.##..",
+      "#..........#####..",
+      "##...###########..",
+      ".###############..",
+      "..###########.####",
+      ".##..........##...",
     ];
-    // flipped so it flies to the right, towards the moon
-    const ox = 10, oy = 31, wcat = cat[0].length;
-    cat.forEach((row, y) => [...row].forEach((v, x) => { if (v === "#") set(ox + wcat - 1 - x, oy + y, 0); }));
-    const fx = (x) => ox + wcat - 1 - x;
-    set(fx(1), oy + 3, 1); set(fx(3), oy + 3, 1); // eyes
-    for (const [x, y] of [[-1, 3], [-2, 3], [-1, 5], [-2, 5]]) set(fx(x), oy + y, 0); // whiskers
+    const ox = 8, oy = 31;
+    cat.forEach((row, y) => [...row].forEach((v, x) => { if (v === "#") set(ox + x, oy + y, 0); }));
+    set(ox + 12, oy + 2, 1); set(ox + 14, oy + 2, 1); // eyes
+    for (const [x, y] of [[16, 2], [17, 1], [16, 3], [17, 4]]) set(ox + x, oy + y, 0); // whiskers
+    for (const y of [1, 5]) for (let x = -5; x <= -3; x++) set(ox + x, oy + y, 0); // speed lines
+    for (let x = -3; x <= -2; x++) set(ox + x, oy + 3, 0);
   }
   // everyone in a row on the ice, as in the photo, in a pool of light
   const places = SKATERS.map((_, i) => [i, [12, 31, 50, 69, 88][i], [91, 94, 90, 93, 95][i]]);
@@ -181,8 +179,7 @@ async function render() {
   y += 28;
   textN(c, 2, TX, y, forFont("ÅRETS JULKORT"), { bold: true });
   y += 36;
-  textN(c, 1, TX, y, "2026 - från isen i Lilla Gråboli");
-  y += LINE_H + 8;
+  y -= 2;
   dotted();
   y += 10;
   textN(c, 1, TX, y, "Fakta:", { bold: true });

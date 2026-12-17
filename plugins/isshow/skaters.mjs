@@ -93,11 +93,11 @@ function figure(s, { arms = "up", legs = "stand", dir = 1 }) {
     // beard reaching down over the collar
     for (let x = -3; x <= 3; x++) { put(x, top + 5, K); put(x, top + 6, K); }
     put(-2, top + 4, K); put(2, top + 4, K); // sideburns down the cheeks
-    put(-1, top + 5, WT); put(0, top + 5, WT); put(1, top + 5, WT); // the mouth
+    put(-2, top + 5, WT); put(-1, top + 6, WT); put(0, top + 6, WT); put(1, top + 6, WT); put(2, top + 5, WT); // a big grin
     for (let x = -2; x <= 2; x++) put(x, sh, K);
     for (let x = -1; x <= 1; x++) put(x, sh + 1, K);
   }
-  else put(0, top + 5, K); // a little smile
+  else { put(-2, top + 4, K); put(2, top + 4, K); put(-1, top + 5, K); put(0, top + 5, K); put(1, top + 5, K); } // a happy smile
   if (s.hair === "short") for (let x = -3; x <= 3; x++) put(x, top, K);
   if (s.hair === "dark") { for (let x = -3; x <= 3; x++) { put(x, top, K); put(x, top + 1, K); } put(-3, top + 2, K); put(3, top + 2, K); put(-4, top + 2, K); put(4, top + 2, K); }
   if (s.hair === "swoop") { for (let x = -4; x <= 3; x++) { put(x, top - 1, K); put(x, top, K); } put(-4, top + 1, K); put(-3, top + 1, K); put(-2, top + 1, K); }
