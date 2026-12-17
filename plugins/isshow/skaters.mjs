@@ -87,8 +87,8 @@ function figure(s, { arms = "up", legs = "stand", dir = 1 }) {
   // head
   rect(-3, top, 3, sh - 1, WT);
   put(-1, top + 3, K); put(1, top + 3, K); // eyes
-  if (s.glasses) { put(-2, top + 3, K); put(2, top + 3, K); put(0, top + 3, K); }
-  if (s.beard) { put(-2, top + 5, K); put(-1, top + 5, K); put(0, top + 5, K); put(1, top + 5, K); put(2, top + 5, K); }
+  if (s.glasses) { put(-2, top + 2, K); put(2, top + 2, K); } // glasses rims beside the eyes
+  if (s.beard) { put(-2, top + 4, K); put(2, top + 4, K); put(-1, top + 5, K); put(1, top + 5, K); put(0, top + 5, K); put(-2, top + 5, K); put(2, top + 5, K); }
   else put(0, top + 5, K); // a little smile
   if (s.hair === "short") for (let x = -3; x <= 3; x++) put(x, top, K);
   if (s.hair === "dark") { for (let x = -3; x <= 3; x++) { put(x, top, K); put(x, top + 1, K); } put(-3, top + 2, K); put(3, top + 2, K); put(-4, top + 2, K); put(4, top + 2, K); }

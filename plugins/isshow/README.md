@@ -1,7 +1,9 @@
 # isshow - Årets julkort 2026
 
-"Lilla Gråboli on Ice": familjen som fem små Game Boy-figurer på den frusna
-sjön en vinterkväll, med granar, stjärnor, snö och månen. Bredvid står
+"Lilla Gråboli on Eyes": familjen som fem små Game Boy-figurer på den frusna
+sjön en vinterkväll, med snöiga granar, stjärnor, månen, en flygande katt och
+ett troll som diskret lurar bakom granarna. Titeln har ett eget taggigt
+pixeltypsnitt (`title.mjs`). Bredvid står
 kortets text i samma stil som Solsystemet.
 
 - `scene.mjs` - sjön som 100x105 pixlar, gjord av vårt eget foto av sjön

@@ -1,5 +1,6 @@
-// isshow: this year's Christmas card - "Lilla Gråboli on Ice", the family's
-// own ice show on the frozen lake. The lake is pixelated from the user's own
+// isshow: this year's Christmas card - "Lilla Gråboli on Eyes", the family's
+// own ice show on the frozen lake, with a troll and many eyes in the forest
+// and a flying cat. The lake is pixelated from the user's own
 // photo (scene.mjs, no people in it) and turned into a night scene with pine
 // trees, stars, falling snow and spotlights; the family skates on it as five
 // small Game Boy figures drawn from their clothes (skaters.mjs). One picture,
@@ -16,6 +17,7 @@ import { createHash } from "node:crypto";
 import { loadFont, hasGlyph, createCanvas, drawText, fillRect, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 import { GW, GH, SCENE } from "./scene.mjs";
 import { SKATERS, POSES, stamp } from "./skaters.mjs";
+import { drawTitle, titleWidth } from "./title.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "isshow");
@@ -46,18 +48,39 @@ const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).
 
 function drawScene() {
   const px = new Uint8Array(GW * GH);
+  // the photo sits 12 rows lower than it was taken, for more night sky
+  const DROP = 12;
+  px.fill(1, 0, DROP * GW);
   SCENE.forEach((h, y) => {
+    if (y + DROP >= GH) return;
     const bits = BigInt("0x" + h).toString(2).padStart(GW, "0");
-    for (let x = 0; x < GW; x++) px[y * GW + x] = bits[x] === "1" ? 1 : 0;
+    for (let x = 0; x < GW; x++) px[(y + DROP) * GW + x] = bits[x] === "1" ? 1 : 0;
   });
   const set = (x, y, v) => { if (x >= 0 && y >= 0 && x < GW && y < GH) px[y * GW + x] = v; };
   // fixed pseudo-random numbers, so the scene is the same every day
   let seed = 4711;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  // the troll in the forest, kept subtle: a dark shaggy shape behind the low
+  // pines in the middle, only a faint dotted rim of moonlight and two small
+  // glowing eyes - drawn before the pines so they stand in front of it
+  {
+    const cx = 55, cy = 44;
+    const inside = (x, y) => {
+      const rr = y < 0 ? 10 : 10 + y * 0.6;
+      const shag = y < 2 && ((x + 20) * 5 + (y + 20) * 3) % 4 === 0 ? 1 : 0; // shaggy fur
+      return y < 0 ? Math.hypot(x, y) <= rr + shag : Math.abs(x) <= rr + shag;
+    };
+    for (let y = -12; y <= 16; y++)
+      for (let x = -22; x <= 22; x++) {
+        if (inside(x, y)) set(cx + x, cy + y, 1);
+        else if (y < 6 && (x + y) % 3 === 0 && (inside(x - 1, y) || inside(x + 1, y) || inside(x, y + 1))) set(cx + x, cy + y, 0); // faint moonlight
+      }
+    for (const ex of [-4, 3]) { set(cx + ex, cy - 3, 0); set(cx + ex + 1, cy - 3, 0); } // two small glowing eyes
+  }
   // pines along the far shore: tall on the left, low in the middle, as in the photo
   for (let x = -2; x < GW + 2; x += 3 + Math.floor(rnd() * 3)) {
     const tall = x < 35 ? 13 + rnd() * 6 : x < 72 ? 4 + rnd() * 4 : 8 + rnd() * 5;
-    const h = Math.round(tall), base = 47;
+    const h = Math.round(tall), base = 59;
     for (let k = 0; k <= h; k++) {
       const hw = Math.floor((k + 1) / 2.4) + (k % 3 === 2 ? 1 : 0);
       for (let dx = -hw; dx <= hw; dx++) set(x + dx, base - h + k, 1);
@@ -66,28 +89,51 @@ function drawScene() {
     }
     set(x, base - h - 1, 0);
   }
-  // stars and a moon in the sky (paper on the dark night)
-  for (let k = 0; k < 9; k++) {
-    const x = 4 + Math.floor(rnd() * 92), y = 14 + Math.floor(rnd() * 14);
-    if (x > 80 && y < 22) continue;
+  // the title band across the top, in the thorny letters
+  for (let y = 0; y <= 23; y++) for (let x = 0; x < GW; x++) set(x, y, 1);
+  const lit = (x, y) => set(x, y, 0);
+  for (const [line, ty] of [["LILLA GRÅBOLI", 4], ["ON EYES", 14]]) drawTitle(lit, line, Math.round((GW - titleWidth(line)) / 2), ty);
+  // a few small curls under the title
+  for (const x of [20, 79]) { set(x, 19, 0); set(x + 1, 20, 0); set(x + 2, 20, 0); set(x + 3, 19, 0); }
+  // stars, falling snow and a moon in the night sky
+  for (const [x, y] of [[33, 27], [74, 26], [44, 33], [85, 40], [27, 39], [66, 31]]) {
     set(x, y, 0); set(x - 1, y, 0); set(x + 1, y, 0); set(x, y - 1, 0); set(x, y + 1, 0);
-    for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) set(x + dx, y + dy, 1);
+  }
+  for (let k = 0; k < 30; k++) {
+    const x = 1 + Math.floor(rnd() * (GW - 2)), y = 25 + Math.floor(rnd() * 32);
+    const i = y * GW + x;
+    if (px[i] && px[i - 1] && px[i + 1] && px[i - GW] && px[i + GW]) set(x, y, 0);
   }
   for (let y = -5; y <= 5; y++) for (let x = -5; x <= 5; x++) {
-    const inMoon = x * x + y * y <= 25, bite = (x - 3) * (x - 3) + (y + 1) * (y + 1) <= 18;
-    if (inMoon) set(89 + x, 15 + y, bite ? 1 : 0);
+    if (x * x + y * y <= 25) set(90 + x, 31 + y, (x - 2) * (x - 2) + (y + 1) * (y + 1) <= 16 ? 1 : 0);
   }
-
-  // a dark band where the show's name is lit up
-  for (let y = 2; y <= 10; y++) for (let x = 0; x < GW; x++) set(x, y, 1);
-  // falling snow
-  for (let k = 0; k < 28; k++) {
-    const x = Math.floor(rnd() * GW), y = 12 + Math.floor(rnd() * 34);
-    if (px[y * GW + x] === 1) set(x, y, 0);
+  // the flying cat: white, wings spread, sailing over the forest
+  {
+    const cat = [
+      "..##.......................",
+      "..###......................",
+      "...####....................",
+      "...######..............#.#.",
+      "....#######............###.",
+      ".....########.........#####",
+      "......########........#.#.#",
+      "#......#######.......######",
+      "##......######.....######..",
+      ".##..##############.###....",
+      "..####################.....",
+      "......###############......",
+      ".......##.......##.##......",
+      "......##.........#..#......",
+    ];
+    const ox = 4, oy = 28;
+    cat.forEach((row, y) => [...row].forEach((v, x) => { if (v === "#") set(ox + x, oy + y, 0); }));
+    // ink details: the eyes, wing feathers, the line between wing and body
+    for (const [x, y] of [[24, 5], [26, 5], [25, 7]]) set(ox + x, oy + y, 1);
+    for (const [x, y] of [[4, 2], [6, 4], [8, 6], [10, 8], [5, 4], [7, 6], [9, 8]]) set(ox + x, oy + y, 1);
   }
   // everyone in a row on the ice, as in the photo, in a pool of light
-  const places = SKATERS.map((_, i) => [i, [12, 31, 50, 69, 88][i], [82, 84, 80, 83, 85][i]]);
-  const [tx, ty] = [50, 84];
+  const places = SKATERS.map((_, i) => [i, [12, 31, 50, 69, 88][i], [91, 94, 90, 93, 95][i]]);
+  const [tx, ty] = [50, 94];
   const [rx, ry] = [47, 5];
   for (let y = -ry; y <= ry; y++) for (let x = -rx; x <= rx; x++)
     if ((x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1) set(tx + x, ty - 1 + y, 0);
@@ -103,16 +149,12 @@ async function render() {
   for (let y = 0; y < GH; y++)
     for (let x = 0; x < GW; x++)
       if (px[y * GW + x]) fillRect(c, x * PX, PIC_Y + y * PX, PX, PX);
-  // the show's name in lights over the lake
-  const show = forFont("LILLA GRÅBOLI ON ICE");
-  const sw = textWidth(show, true) * 2;
-  textN(c, 2, Math.round((GW * PX - sw) / 2), PIC_Y + 22, show, { bold: true, v: 0 });
 
   // the text column, laid out like solsystem: black bar, big title, rows
   let y = PIC_Y;
   const dotted = () => { for (let x = TX; x < W; x += 4) fillRect(c, x, y, 2, 1); };
   fillRect(c, TX, y, TW, 20);
-  textN(c, 1, TX + 4, y + 2, forFont("LILLA GRÅBOLI ON ICE"), { bold: true, v: 0 });
+  textN(c, 1, TX + 4, y + 2, forFont("LILLA GRÅBOLI ON EYES"), { bold: true, v: 0 });
   textN(c, 1, W - 4 - textWidth("Nr 13/13"), y + 2, "Nr 13/13", { v: 0 });
   y += 28;
   textN(c, 2, TX, y, forFont("ÅRETS JULKORT"), { bold: true });
