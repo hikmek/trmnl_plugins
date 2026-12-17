@@ -14,6 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { execSync } from "node:child_process";
 import { loadFont, hasGlyph, createCanvas, drawText, fillRect, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 import { GW, GH, SCENE } from "./scene.mjs";
 import { SKATERS, POSES, stamp } from "./skaters.mjs";
@@ -45,6 +46,30 @@ const forFont = (s) =>
 
 
 const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(new Date(ms));
+
+// git info for the terminal box, styled like the output of "git push": the
+// latest commit and the one before (the workflow checks out 2 commits) and
+// how many files and lines it changed. Falls back to the Actions env.
+function gitInfo() {
+  const env = process.env;
+  const git = (args) => {
+    try { return execSync(`git ${args}`, { cwd: __dirname, stdio: ["ignore", "pipe", "ignore"] }).toString().trim(); } catch { return ""; }
+  };
+  const head = git("rev-parse --short HEAD") || (env.GITHUB_SHA || "").slice(0, 7);
+  const prev = git("rev-parse --short HEAD~1");
+  const stat = git("diff --shortstat HEAD~1 HEAD");
+  const num = (re) => Number((stat.match(re) || [])[1] || 0);
+  return {
+    head, prev,
+    files: num(/(\d+) files? changed/),
+    ins: num(/(\d+) insertions?/),
+    del: num(/(\d+) deletions?/),
+    subject: git("log -1 --format=%s"),
+    branch: env.GITHUB_REF_NAME || "main",
+    repo: env.GITHUB_REPOSITORY || "hikmek/trmnl_plugins",
+    run: env.GITHUB_RUN_NUMBER || "",
+  };
+}
 
 function drawScene() {
   const px = new Uint8Array(GW * GH);
@@ -172,6 +197,44 @@ async function render() {
   }
   y += 4;
   dotted();
+  // filler at the bottom: a little black terminal with the git info
+  y += 14;
+  const g = gitInfo();
+  const bottom = PIC_Y + GH * PX;
+  fillRect(c, TX, y, TW, bottom - y);
+  const tx = TX + 8, maxW = TW - 16;
+  let ty = y + 8;
+  const term = (line, bold = false) => {
+    for (const l of wrap(forFont(line), maxW, 3)) {
+      if (ty + LINE_H > bottom - 6) return;
+      textN(c, 1, tx, ty, l, { bold, v: 0 });
+      ty += LINE_H;
+    }
+  };
+  const stamp = (iso) =>
+    new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+  const prompt = `${g.repo.split("/")[1]}>`;
+  term(`${prompt}git push`, true);
+  if (g.files) {
+    term(`Enumerating objects: ${g.files}, done.`);
+    term(`Counting objects: 100% (${g.files}/${g.files}), done.`);
+    term(`Writing objects: 100% (${g.files}/${g.files}), done.`);
+    term(`${g.files} files changed, ${g.ins}(+), ${g.del}(-)`);
+  }
+  term(`To github.com/${g.repo}.git`);
+  term(g.head ? `   ${g.prev ? g.prev + ".." : ""}${g.head}  ${g.branch} -> ${g.branch}` : `   ${g.branch} -> ${g.branch}`);
+  if (g.subject) term(`   "${g.subject}"`);
+  ty += 6;
+  term(`${prompt}bygg`, true);
+  term(g.run ? `GitHub Actions bygge #${g.run}` : "Byggd lokalt");
+  term(`Ritad ${stamp(new Date().toISOString())}`);
+  ty += 6;
+  if (ty + LINE_H <= bottom - 6) {
+    const pr = prompt;
+    textN(c, 1, tx, ty, forFont(pr), { bold: true, v: 0 });
+    // a blinking-style cursor block
+    for (let yy = ty + 2; yy < ty + LINE_H - 2; yy++) for (let xx = 0; xx < 8; xx++) setPixel(c, tx + textWidth(pr, true) + 2 + xx, yy, 0);
+  }
   return toPng(c);
 }
 

@@ -38,6 +38,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # 2 commits, so isshow can show the latest push (prev..head) on its card
+          fetch-depth: 2
 
       - name: Setup Node
         uses: actions/setup-node@v4
