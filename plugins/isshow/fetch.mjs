@@ -218,7 +218,6 @@ async function render() {
     term(`Writing objects: 100% (${g.files}/${g.files}), done.`);
     term(`${g.files} files changed, ${g.ins}(+), ${g.del}(-)`);
   }
-  term(`To github.com/${g.repo}.git`);
   term(g.head ? `   ${g.prev ? g.prev + ".." : ""}${g.head}  ${g.branch} -> ${g.branch}` : `   ${g.branch} -> ${g.branch}`);
   if (g.subject) term(`   "${g.subject}"`);
   ty += 6;
