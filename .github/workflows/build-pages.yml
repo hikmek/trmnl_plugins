@@ -169,10 +169,17 @@ jobs:
         continue-on-error: true
         run: node plugins/isshow/fetch.mjs
 
+      # --- Plugin #15: dodsriket ("Dödsrikets väder" - the weather as a noir
+      #     report from the land of the dead; reads forecast-gb's model.json,
+      #     so it must run after forecast-gb) ---
+      - name: Fetch dodsriket data
+        continue-on-error: true
+        run: node plugins/dodsriket/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin15 data
+      # - name: Fetch plugin16 data
       #   continue-on-error: true
-      #   run: node plugins/plugin15/fetch.mjs
+      #   run: node plugins/plugin16/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -209,7 +216,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -240,6 +247,7 @@ jobs:
             <li><a href="kafka/data.json">kafka/data.json</a></li>
             <li><a href="solsystem/data.json">solsystem/data.json</a></li>
             <li><a href="isshow/data.json">isshow/data.json</a></li>
+            <li><a href="dodsriket/data.json">dodsriket/data.json</a></li>
           </ul>
           </body></html>
           EOF
