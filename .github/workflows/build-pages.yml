@@ -176,10 +176,16 @@ jobs:
         continue-on-error: true
         run: node plugins/dodsriket/fetch.mjs
 
+      # --- Plugin #16: nobel (one year of Nobel Prizes a week, all categories,
+      #     from the Nobel Prize API; early-90s shooter pixel style) ---
+      - name: Fetch nobel data
+        continue-on-error: true
+        run: node plugins/nobel/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin16 data
+      # - name: Fetch plugin17 data
       #   continue-on-error: true
-      #   run: node plugins/plugin16/fetch.mjs
+      #   run: node plugins/plugin17/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -216,7 +222,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -248,6 +254,7 @@ jobs:
             <li><a href="solsystem/data.json">solsystem/data.json</a></li>
             <li><a href="isshow/data.json">isshow/data.json</a></li>
             <li><a href="dodsriket/data.json">dodsriket/data.json</a></li>
+            <li><a href="nobel/data.json">nobel/data.json</a></li>
           </ul>
           </body></html>
           EOF
