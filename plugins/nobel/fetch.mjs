@@ -1,6 +1,7 @@
-// nobel: one year of Nobel Prizes a week - Monday to Saturday one category a
+// nobel: one year of Nobel Prizes a week (the Ig Nobel Prizes have their own
+// plugin, ignobel) - Monday to Saturday one category a
 // day with the laureates, facts and the committee's motivation, Sunday the
-// whole year - in a pixel
+// whole year - in a cinematic flat-polygon pixel style (style.mjs); formerly a pixel
 // style in the spirit of early-90s first-person shooters: heavy bevelled
 // letters, riveted metal panels on a stone wall and a status bar at the
 // bottom. Our own drawing; nothing taken from any game.
@@ -23,7 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { drawMotif, motifFor, G as MG } from "./motifs.mjs";
-import { IG, IG_FIRST } from "./ignobel.mjs";
+import { wall, skyBand, gothText, gothWidth, panel, finish, scene } from "./style.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -52,19 +53,10 @@ function lastYear(ms) {
   const [y, m] = dayKey(ms).split("-").map(Number);
   return m >= 11 ? y : y - 1;
 }
-// every other week: Nobel (from 1901) and Ig Nobel (from 1991), each with
-// its own counter of years
-const isIgWeek = (ms) => (process.env.NOBEL_IG ? true : process.env.NOBEL_YEAR ? false : ((weekIndex(ms) % 2) + 2) % 2 === 1);
 function yearOf(ms) {
   if (process.env.NOBEL_YEAR) return Number(process.env.NOBEL_YEAR);
-  const n = lastYear(ms) - FIRST + 1, k = Math.floor(weekIndex(ms) / 2);
+  const n = lastYear(ms) - FIRST + 1, k = weekIndex(ms);
   return FIRST + (((k % n) + n) % n);
-}
-function igYearOf(ms) {
-  if (process.env.NOBEL_IG) return Number(process.env.NOBEL_IG);
-  const years = Object.keys(IG).map(Number).filter((y) => y <= lastYear(ms)).sort((a, b) => a - b);
-  const k = Math.floor(weekIndex(ms) / 2);
-  return years[((k % years.length) + years.length) % years.length];
 }
 // Monday-Saturday: one category a day; Sunday: the whole year
 function viewOf(ms) {
@@ -197,92 +189,6 @@ function textN(c, n, x, y, text, { bold = false, v = 1 } = {}) {
 }
 const widthN = (n, t, bold = false) => textWidth(t, bold) * n;
 
-// a rough stone wall: dithered blocks with mortar lines (paper = light)
-function stone(c, x0, y0, w, h) {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
-  const noise = new Map();
-  for (let y = y0; y < y0 + h; y++)
-    for (let x = x0; x < x0 + w; x++) {
-      const by = Math.floor((y - y0) / 24), bx = Math.floor((x - x0 + (by % 2) * 30) / 60);
-      const k = `${bx},${by}`;
-      if (!noise.has(k)) noise.set(k, 0.25 + rnd() * 0.35);
-      const mortar = (y - y0) % 24 === 0 || (x - x0 + (by % 2) * 30) % 60 === 0;
-      const grit = ((x * 7919 + y * 104729) % 97) / 97;
-      setPixel(c, x, y, mortar ? 1 : grit < noise.get(k) ? 1 : 0);
-    }
-}
-
-// Heavy bevelled title letters: 6 x 9 cells, lit at the top, darker in
-// steps towards the bottom, with a dithered drop shadow
-const BIG = {
-  N: ["##..##", "###.##", "###.##", "####.#", "##.###", "##.###", "##..##", "##..##", "##..##"],
-  O: [".####.", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", "##..##", ".####."],
-  B: ["#####.", "##..##", "##..##", "#####.", "##..##", "##..##", "##..##", "##..##", "#####."],
-  E: ["######", "##....", "##....", "#####.", "##....", "##....", "##....", "##....", "######"],
-  L: ["##....", "##....", "##....", "##....", "##....", "##....", "##....", "##....", "######"],
-  P: ["#####.", "##..##", "##..##", "##..##", "#####.", "##....", "##....", "##....", "##...."],
-  R: ["#####.", "##..##", "##..##", "##..##", "#####.", "##.##.", "##..##", "##..##", "##..##"],
-  G: [".####.", "##..##", "##....", "##....", "##.###", "##..##", "##..##", "##..##", ".####."],
-  I: ["######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "######"],
-  S: [".#####", "##....", "##....", ".####.", "....##", "....##", "....##", "....##", "#####."],
-  T: ["######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."],
-  0: [".####.", "##..##", "##.###", "######", "###.##", "##..##", "##..##", "##..##", ".####."],
-  1: ["..##..", ".###..", "..##..", "..##..", "..##..", "..##..", "..##..", "..##..", "######"],
-  2: [".####.", "##..##", "....##", "...##.", "..##..", ".##...", "##....", "##....", "######"],
-  3: ["#####.", "....##", "....##", ".####.", "....##", "....##", "....##", "....##", "#####."],
-  4: ["##..##", "##..##", "##..##", "##..##", "######", "....##", "....##", "....##", "....##"],
-  5: ["######", "##....", "##....", "#####.", "....##", "....##", "....##", "##..##", ".####."],
-  6: [".####.", "##....", "##....", "#####.", "##..##", "##..##", "##..##", "##..##", ".####."],
-  7: ["######", "....##", "...##.", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."],
-  8: [".####.", "##..##", "##..##", ".####.", "##..##", "##..##", "##..##", "##..##", ".####."],
-  9: [".####.", "##..##", "##..##", "##..##", ".#####", "....##", "....##", "....##", ".####."],
-};
-const bigWidth = (s, n) => [...s].reduce((w, ch) => w + (ch === " " ? 4 : 7) * n, -n);
-function bigText(c, s, n, x, y) {
-  const glyphs = [];
-  let gx = x;
-  for (const ch of s) {
-    if (ch === " ") { gx += 4 * n; continue; }
-    glyphs.push([BIG[ch], gx]);
-    gx += 7 * n;
-  }
-  // shadow first, one cell down and right, as a sparse dither
-  for (const [g, x0] of glyphs)
-    g.forEach((row, r) => [...row].forEach((p, k) => {
-      if (p !== "#") return;
-      for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) {
-        const px = x0 + (k + 1) * n + xx, py = y + (r + 1) * n + yy;
-        if ((px + py) % 2 === 0) setPixel(c, px, py, 0);
-      }
-    }));
-  for (const [g, x0] of glyphs)
-    g.forEach((row, r) => [...row].forEach((p, k) => {
-      if (p !== "#") return;
-      for (let yy = 0; yy < n; yy++) for (let xx = 0; xx < n; xx++) {
-        const px = x0 + k * n + xx, py = y + r * n + yy;
-        // solid metal letters; the last row of each stroke gets a dark
-        // seam so the letters read as raised plates
-        const seam = r === 8 && yy === n - 1;
-        setPixel(c, px, py, seam && (px % 2) ? 1 : 0);
-      }
-      // a bright top edge on each cell row 0
-      if (r === 0) for (let xx = 0; xx < n; xx++) setPixel(c, x0 + k * n + xx, y, 0);
-    }));
-}
-
-// a riveted metal panel: black face, a light bevel, rivets in the corners
-function panel(c, x, y, w, h) {
-  fill(c, x, y, w, h, 1);
-  fill(c, x, y, w, 2, 0); fill(c, x, y, 2, h, 0); // light top and left edge
-  for (let k = x + 2; k < x + w; k += 2) setPixel(c, k, y + h - 1, 0); // dotted bottom edge
-  for (let k = y + 2; k < y + h; k += 2) setPixel(c, x + w - 1, k, 0);
-  for (let k = x + 6; k < x + w - 6; k += 3) { setPixel(c, k, y + 5, 0); setPixel(c, k, y + h - 6, 0); } // inner line
-  for (const [rx, ry] of [[x + 6, y + 6], [x + w - 11, y + 6], [x + 6, y + h - 11], [x + w - 11, y + h - 11]]) {
-    fill(c, rx, ry, 5, 5, 0); setPixel(c, rx + 2, ry + 2, 1); setPixel(c, rx + 3, ry + 3, 1);
-  }
-}
-
 // small category icons: 11 x 11, drawn at 2x
 const ICONS = {
   atom: ["..#.....#..", ".#.#...#.#.", "#...#.#...#", "#....#....#", ".#..###..#.", "..#######..", ".#..###..#.", "#....#....#", "#...#.#...#", ".#.#...#.#.", "..#.....#.."],
@@ -301,14 +207,13 @@ function icon(c, name, x, y, n = 2, v = 0) {
 // The picture
 
 function renderOverview(c, year, prizes, week) {
-  stone(c, 0, 0, W, H);
+  wall(c);
 
   // ---- title: NOBELPRISET <year> on a black band ----
   const TB = 80;
-  fill(c, 0, 0, W, TB, 1);
-  for (let x = 0; x < W; x += 2) { setPixel(c, x, TB - 4, 0); setPixel(c, x + 1, TB - 2, 0); }
+  skyBand(c, TB);
   const title = `NOBELPRISET ${year}`, n = 6;
-  bigText(c, title, n, Math.round((W - bigWidth(title, n)) / 2), 8);
+  gothText(c, title, n, Math.round((W - 120 - gothWidth(title, n)) / 2), 12, 0);
 
   // ---- the six categories in riveted panels ----
   const GX = 8, GY = TB + 8, gap = 8;
@@ -384,7 +289,7 @@ function statusBar(c, boxes) {
       const ww = widthN(opts[0], b.word, opts[1]);
       textN(c, opts[0], x + Math.round((bw - ww) / 2), SY + (opts[0] === 2 ? 10 : 18), b.word, { bold: opts[1], v: 0 });
     }
-    else { const dn = 3; bigText(c, b.value, dn, x + Math.round((bw - bigWidth(b.value, dn)) / 2), SY + 10); }
+    else { const dn = 3; gothText(c, b.value, dn, x + Math.round((bw - gothWidth(b.value, dn)) / 2), SY + 14, 0); }
     const lw = widthN(1, b.label, true);
     textN(c, 1, x + Math.round((bw - lw) / 2), SY + SH - 22, b.label, { bold: true, v: 0 });
   });
@@ -392,13 +297,12 @@ function statusBar(c, boxes) {
 
 // ---- one category: laureates with facts, the committee's motivation ----
 function renderCategory(c, year, prizes, week, ci, history = {}) {
-  stone(c, 0, 0, W, H);
+  wall(c);
   const cat = CATS[ci];
   const TB = 80;
-  fill(c, 0, 0, W, TB, 1);
-  for (let x = 0; x < W; x += 2) { setPixel(c, x, TB - 4, 0); setPixel(c, x + 1, TB - 2, 0); }
+  skyBand(c, TB);
   const title = `NOBELPRISET ${year}`;
-  bigText(c, title, 6, Math.round((W - bigWidth(title, 6)) / 2), 8);
+  gothText(c, title, 6, Math.round((W - 120 - gothWidth(title, 6)) / 2), 12, 0);
 
   const p = prizes.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];
@@ -418,7 +322,7 @@ function renderCategory(c, year, prizes, week, ci, history = {}) {
   const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
   const motif = noEco ? "chart" : motifFor(cat.key, text);
   const mp = drawMotif(motif), mx = 8 + Math.round((LW - MG * 4) / 2), my = top + 8;
-  for (let y = 0; y < MG; y++) for (let x = 0; x < MG; x++) if (mp[y * MG + x]) fill(c, mx + x * 4, my + y * 4, 4, 4, 0);
+  scene(c, 10, top + 2, LW - 4, PH - 4, mp, MG, 4);
   if (!ls.length) for (let k = 0; k < MG * 4; k += 3) { setPixel(c, mx + k, my + k, 1); setPixel(c, mx + MG * 4 - k, my + k, 1); } // struck through: no prize
 
   const FY = top + PH + 8, FH = bottom - FY;
@@ -530,108 +434,12 @@ function renderCategory(c, year, prizes, week, ci, history = {}) {
   ]);
 }
 
-// ---- Ig Nobel weeks: drawn like the Nobel pages, then inverted to white ----
-const igMotif = (cat, text) => {
-  const t = `${cat} ${text}`.toLowerCase();
-  if (/^fred/.test(cat.toLowerCase())) return "dove";
-  if (/litteratur/.test(t)) return "book";
-  if (/ekonomi|matematik|statistik|sannolikhet|demografi/.test(cat.toLowerCase())) return /bank|sedlar|valuta|pengar|mut/.test(t) ? "bank" : "chart";
-  if (/psykologi|kognition|neuro|perception/.test(cat.toLowerCase())) return "brain";
-  const m = motifFor("Ig", t);
-  if (m !== "atom" || /fysik|atom/.test(t)) return m;
-  if (/kemi/.test(t)) return "molecule";
-  if (/biologi|entomologi|ekologi|botanik/.test(t)) return "cell";
-  if (/medicin|hälsa|vård|anatomi|fysiologi/.test(t)) return "microscope";
-  return "masks"; // research that makes you laugh first
-};
-const igDays = (n) => { // Monday-Saturday: n prizes split as evenly as possible
-  const out = [], base = Math.floor(n / 6), extra = n % 6;
-  let i = 0;
-  for (let d = 0; d < 6; d++) { const k = base + (d < extra ? 1 : 0); out.push([i, i + k]); i += k; }
-  return out;
-};
-function igTitle(c, year) {
-  stone(c, 0, 0, W, H);
-  fill(c, 0, 0, W, 80, 1);
-  for (let x = 0; x < W; x += 2) { setPixel(c, x, 76, 0); setPixel(c, x + 1, 78, 0); }
-  const title = `IG NOBELPRISET ${year}`;
-  bigText(c, title, 6, Math.round((W - bigWidth(title, 6)) / 2), 8);
-}
-function renderIg(c, year, week, view) {
-  const ig = IG[year];
-  const ps = ig.prizes, days = igDays(ps.length);
-  igTitle(c, year);
-  const BY = 88, BH = 62;
-  panel(c, 8, BY, W - 16, BH);
-  icon(c, "wreath", 22, BY + 11, 3);
-  const ceremony = ig.date ? `Ceremonin hölls ${fmtDate(ig.date)}` : "Ceremonin hölls på hösten";
-  textN(c, 2, 70, BY + 6, view >= 6 ? `ALLA ${ps.length} PRISER ${year}` : `IG NOBELPRISET ${year}`, { bold: true, v: 0 });
-  textN(c, 1, 70, BY + 40, `${ceremony} - den ${year - 1990}:e i ordningen. Forskning som först får en att skratta, sedan att tänka.`, { v: 0 });
-  const top = BY + BH + 8, bottom = SY - 8;
-  if (view >= 6) {
-    // Sunday: the whole year as a list in two columns
-    const half = Math.ceil(ps.length / 2), cw = Math.floor((W - 24) / 2);
-    [ps.slice(0, half), ps.slice(half)].forEach((col, ci) => {
-      const x = 8 + ci * (cw + 8);
-      panel(c, x, top, cw, bottom - top);
-      let y = top + 14;
-      const each = Math.floor((bottom - top - 20) / Math.max(1, col.length));
-      for (const [cat, who, what] of col) {
-        const m = drawMotif(igMotif(cat, what));
-        for (let yy = 0; yy < MG; yy += 2) for (let xx = 0; xx < MG; xx += 2) if (m[yy * MG + xx]) fill(c, x + 14 + xx / 2, y + yy / 2, 1, 1, 0);
-        textN(c, 1, x + 58, y, cat.toUpperCase(), { bold: true, v: 0 });
-        wrap(what, cw - 72, Math.max(1, Math.floor((each - 20) / LINE_H))).forEach((t, k) => textN(c, 1, x + 58, y + LINE_H + k * LINE_H, t, { v: 0 }));
-        y += each;
-      }
-    });
-  } else {
-    // Monday-Saturday: one or two prizes, big
-    const [a, b] = days[view];
-    const today = ps.slice(a, b);
-    const n = Math.max(1, today.length), gap = 8, ph = Math.floor((bottom - top - gap * (n - 1)) / n);
-    today.forEach(([cat, who, what], i) => {
-      const y = top + i * (ph + gap);
-      panel(c, 8, y, W - 16, ph);
-      const sc = ph >= MG * 3 + 20 ? 3 : 2;
-      const m = drawMotif(igMotif(cat, what));
-      const my = y + Math.round((ph - MG * sc) / 2);
-      for (let yy = 0; yy < MG; yy++) for (let xx = 0; xx < MG; xx++) if (m[yy * MG + xx]) fill(c, 22 + xx * sc, my + yy * sc, sc, sc, 0);
-      const tx = 22 + MG * sc + 24, tw = W - 16 - tx - 8;
-      let ty = y + 14;
-      textN(c, 2, tx, ty, cat.toUpperCase(), { bold: true, v: 0 });
-      ty += 38;
-      for (const t of wrap(who, tw, 2)) { textN(c, 1, tx, ty, t, { bold: true, v: 0 }); ty += LINE_H; }
-      ty += 8;
-      const big = wrap(what, Math.floor(tw / 2), 99);
-      const lines = big.length * 32 <= y + ph - ty - 8 ? big : wrap(what, tw, 99);
-      const lh = lines === big ? 32 : LINE_H;
-      for (const t of lines) { if (ty + lh > y + ph - 6) break; textN(c, lh === 32 ? 2 : 1, tx, ty, t, { v: 0 }); ty += lh; }
-    });
-  }
-  const nextDay = view < 5 ? (days[view + 1][1] > days[view + 1][0] ? ps[days[view + 1][0]][0].toUpperCase() : "ÖVERSIKT") : view === 5 ? "ÖVERSIKT" : "NOBEL";
-  statusBar(c, [
-    { label: "ÅR", value: String(year) },
-    { label: "PRISER", value: String(ps.length) },
-    { label: "CEREMONI NR", value: String(year - 1990) },
-    { emblem: true },
-    { label: "VECKA", value: String(week) },
-    { label: "I MORGON", word: nextDay },
-  ]);
-  // the Ig Nobel weeks are white: invert everything
-  for (let i = 0; i < c.px.length; i++) c.px[i] = c.px[i] ? 0 : 1;
-}
-
-async function render(year, prizes, week, view, history = {}, igYear = null) {
-  if (igYear) {
-    await loadFont();
-    const c = createCanvas(W, H);
-    renderIg(c, igYear, week, view);
-    return toPng(c);
-  }
+async function render(year, prizes, week, view, history = {}) {
   await loadFont();
   const c = createCanvas(W, H);
   if (view >= 6) renderOverview(c, year, prizes, week);
   else renderCategory(c, year, prizes, week, view, history);
+  finish(c);
   return toPng(c);
 }
 
@@ -639,19 +447,6 @@ async function render(year, prizes, week, view, history = {}, igYear = null) {
 
 async function main() {
   const nowMs = Date.now();
-  if (isIgWeek(nowMs)) {
-    const igYear = igYearOf(nowMs), view = viewOf(nowMs);
-    const png = await render(null, null, isoWeek(nowMs), view, {}, igYear);
-    await mkdir(PUBLIC_DIR, { recursive: true });
-    await writeFile(path.join(PUBLIC_DIR, "nobel.png"), png);
-    await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify({
-      plugin: "nobel", kind: "Ig Nobel", year: igYear, view: view >= 6 ? "Hela året" : "Ig Nobel",
-      generated_at: new Date(nowMs).toISOString(), drawn_at: new Date(nowMs).toISOString(),
-      image_url: `${BASE_URL}/nobel.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`,
-    }));
-    console.log(`nobel: Ig Nobel ${igYear}`);
-    return;
-  }
   const year = yearOf(nowMs);
   let prizes = null;
   let history = {};
@@ -686,7 +481,6 @@ async function main() {
   await writeFile(path.join(PUBLIC_DIR, "prizes.json"), JSON.stringify({ year, fetched_at: fetchedAt, prizes, history }));
   const data = {
     plugin: "nobel",
-    kind: "Nobel",
     year,
     view: view >= 6 ? "Hela året" : CATS[view].name.charAt(0) + CATS[view].name.slice(1).toLowerCase(),
     generated_at: fetchedAt,

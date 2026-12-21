@@ -177,10 +177,16 @@ jobs:
         run: node plugins/dodsriket/fetch.mjs
 
       # --- Plugin #16: nobel (one year of Nobel Prizes a week, all categories,
-      #     from the Nobel Prize API; early-90s shooter pixel style) ---
+      #     from the Nobel Prize API; dark-fantasy Amiga style) ---
       - name: Fetch nobel data
         continue-on-error: true
         run: node plugins/nobel/fetch.mjs
+
+      # --- Plugin #18: ignobel (one year of Ig Nobel Prizes a week, from its
+      #     own data file; same look as nobel; no network) ---
+      - name: Fetch ignobel data
+        continue-on-error: true
+        run: node plugins/ignobel/fetch.mjs
 
       # --- Plugin #17: glassbilen (is the ice cream van coming? Hitta glassbilen;
       #     home position from the secrets GLASS_LAT / GLASS_LON) ---
@@ -192,9 +198,9 @@ jobs:
         run: node plugins/glassbilen/fetch.mjs
 
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin18 data
+      # - name: Fetch plugin19 data
       #   continue-on-error: true
-      #   run: node plugins/plugin18/fetch.mjs
+      #   run: node plugins/plugin19/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -231,7 +237,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -265,6 +271,7 @@ jobs:
             <li><a href="dodsriket/data.json">dodsriket/data.json</a></li>
             <li><a href="nobel/data.json">nobel/data.json</a></li>
             <li><a href="glassbilen/data.json">glassbilen/data.json</a></li>
+            <li><a href="ignobel/data.json">ignobel/data.json</a></li>
           </ul>
           </body></html>
           EOF
