@@ -20,6 +20,7 @@
 //   public/forecast-gb/data.json     <- TRMNL polls this (Polling URL), small
 //   public/forecast-gb/forecast.png  <- the picture, ?v=<md5> in data.json
 //   public/forecast-gb/raw.json      <- source data, read back by the next run
+//   public/forecast-gb/model.json    <- the finished forecast, for dodsriket
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -505,6 +506,23 @@ const ROW_H = 58;
 const BOTTOM_Y = 364;
 const COLS = { day: 0, icon: 148, name: 214, temp: 340, wind: 460, pop: 612, mm: 692, sun: 780, el: 866 };
 
+// Is the sun down at LOCATION at time ms? (the sun's height from the usual
+// solar position formula - below -0.83° means after sunset)
+function isNight(ms) {
+  const rad = Math.PI / 180;
+  const d = ms / 86400000 - 10957.5;
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = (23.439 - 0.00000036 * d) * rad;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const ha = (((18.697374558 + 24.06570982441908 * d) % 24) * 15 + LOCATION.lon) * rad - ra;
+  const lat = LOCATION.lat * rad;
+  return Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha)) / rad < -0.83;
+}
+// clear sky at night: the moon instead of the sun (art/*/klart-natt.png)
+const artName = (status, night) => (night && status === "klart" ? "klart-natt" : status);
+
 async function render(m) {
   await loadFont();
   const c = createCanvas(W, H);
@@ -519,7 +537,7 @@ async function render(m) {
   frame(c, PX, PY, PW, PH);
   // the pictures in their chunky versions (see weather-gb/generate-art.mjs
   // --week / --small): now at 3x3 blocks, periods 2x2, the 5 days 2x2
-  const icon = await loadArt(`icons-week/${m.now.status}.png`);
+  const icon = await loadArt(`icons-week/${artName(m.now.status, isNight(Date.now()))}.png`);
   const iconW = icon ? icon.w * 3 : 0;
   const tempW = digiWidth(9, m.now.temp);
   const feels = `Känns som ${deg(m.now.feels)}`;
@@ -549,7 +567,9 @@ async function render(m) {
     let y = PY + 2;
     centerText(c, 2, cx, y, p.name, { bold: true });
     y += 36;
-    const pi = await loadArt(`icons-week/${p.status}.png`);
+    // the night period is always dark; the evening when the sun is down at 20
+    const pNight = p.name === "Natt" || (p.name === "Kväll" && isNight(Date.parse(`${m.today}T19:00:00Z`)));
+    const pi = await loadArt(`icons-week/${artName(p.status, pNight)}.png`);
     if (pi) putN(c, pi, 2, Math.round(cx - pi.w), y + Math.round((72 - pi.h * 2) / 2));
     y += 74;
     wrap(nameOf(p.status), colW - 8, 2).forEach((l, k) => centerText(c, 1, cx, y + k * LINE_H, l));
@@ -660,6 +680,9 @@ async function main() {
     source_names: [...raw.sources.map((x) => x.name), ...(raw.nowcast ? ["MET nowcast"] : [])],
   };
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify(data));
+  // model.json = the finished forecast, small, for other plugins of ours that
+  // show the same weather in their own style (dodsriket)
+  await writeFile(path.join(PUBLIC_DIR, "model.json"), JSON.stringify({ generated_at: generatedAt, location: LOCATION.name, ...model }));
   // raw.json = the source data, read back by the next run
   await writeFile(path.join(PUBLIC_DIR, "raw.json"), JSON.stringify({ generated_at: generatedAt, raw }));
   console.log(`forecast-gb: picture drawn (${model.sourceCount} sources)`);
