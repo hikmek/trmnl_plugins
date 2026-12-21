@@ -182,10 +182,19 @@ jobs:
         continue-on-error: true
         run: node plugins/nobel/fetch.mjs
 
+      # --- Plugin #17: glassbilen (is the ice cream van coming? Hitta glassbilen;
+      #     home position from the secrets GLASS_LAT / GLASS_LON) ---
+      - name: Fetch glassbilen data
+        continue-on-error: true
+        env:
+          GLASS_LAT: ${{ secrets.GLASS_LAT }}
+          GLASS_LON: ${{ secrets.GLASS_LON }}
+        run: node plugins/glassbilen/fetch.mjs
+
       # Add future plugins here, e.g.:
-      # - name: Fetch plugin17 data
+      # - name: Fetch plugin18 data
       #   continue-on-error: true
-      #   run: node plugins/plugin17/fetch.mjs
+      #   run: node plugins/plugin18/fetch.mjs
 
       - name: Copy banksy static gallery images
         run: |
@@ -222,7 +231,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -255,6 +264,7 @@ jobs:
             <li><a href="isshow/data.json">isshow/data.json</a></li>
             <li><a href="dodsriket/data.json">dodsriket/data.json</a></li>
             <li><a href="nobel/data.json">nobel/data.json</a></li>
+            <li><a href="glassbilen/data.json">glassbilen/data.json</a></li>
           </ul>
           </body></html>
           EOF
