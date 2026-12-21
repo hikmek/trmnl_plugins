@@ -16,6 +16,7 @@
 // Output (GitHub Pages):
 //   public/glassbilen/data.json   <- TRMNL polls this (Polling URL)
 //   public/glassbilen/glass.png   <- the picture, ?v=<md5> in data.json
+//   public/glassbilen/state.json  <- the day's winter search, read back by the next run
 
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -30,7 +31,7 @@ const BASE_URL = "https://hikmek.github.io/trmnl_plugins/glassbilen";
 const API = "https://hg-be-iceman-prod-cmb0g2c9g6fqadgs.swedencentral-01.azurewebsites.net/api/tracker";
 const TIMEZONE = "Europe/Stockholm";
 const HOME = { lat: Number(process.env.GLASS_LAT) || 57.835, lon: Number(process.env.GLASS_LON) || 12.3 };
-const MAX_KM = 6; // further than this is not "our" stop
+const MAX_KM = 6; // further than this is not "our" stop - then it's our winter break
 
 const W = 980;
 const H = 680;
@@ -58,18 +59,47 @@ const fixPos = (v) => {
 const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(ms);
 const localNoZ = (s) => s?.replace(/\.\d+$/, ""); // "2027-01-19T14:33:00" is local Swedish time
 
+let newState = null;
 async function gather(nowMs) {
   // the nearest stop: look close by first, then a little wider
-  let stops = [];
-  for (const [dLat, dLon] of [[0.03, 0.05], [0.06, 0.1]]) {
-    stops = (await api(`getNearestStops?${box(HOME, dLat, dLon)}&limit=500`)) ?? [];
-    if (stops.length) break;
+  // The API gives the stops near the middle of the box asked for, so we ask
+  // with small boxes: first around home, then in rings further out (in
+  // winter the nearest stop that still has visits can be 20 km away). The
+  // wide search is done once a day; the stop it found is kept in state.json.
+  const cell = (c) => `minLong=${c.lon - 0.05}&minLat=${c.lat - 0.05}&maxLong=${c.lon + 0.05}&maxLat=${c.lat + 0.05}&limit=500`;
+  const nearestOf = (list) => list.map((s) => ({ ...s, km: km(HOME, { lat: s.latitude, lon: s.longitude }) })).sort((a, b) => a.km - b.km)[0] ?? null;
+  let stop = nearestOf((await api(`getNearestStops?${cell(HOME)}`)) ?? []);
+  if (!stop || stop.km > MAX_KM) {
+    let cached = null;
+    try {
+      const res = await fetch(`${BASE_URL}/state.json`, { signal: AbortSignal.timeout(10000) });
+      if (res.ok) cached = await res.json();
+    } catch {}
+    if (cached?.date === dayKey(nowMs) && cached.stop?.stopId) {
+      stop = cached.stop;
+      console.log(`glassbilen: winter - nearest stop from today's search (${stop.km.toFixed(1)} km)`);
+    } else {
+      const SL = 0.08, SO = 0.14;
+      let found = null, foundRing = -1;
+      for (let ring = 1; ring <= 6; ring++) {
+        for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
+          if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+          const best = nearestOf((await api(`getNearestStops?${cell({ lat: HOME.lat + i * SL, lon: HOME.lon + j * SO })}`)) ?? []);
+          if (best && (!found || best.km < found.km)) found = best;
+        }
+        if (found && foundRing < 0) foundRing = ring;
+        if (found && ring >= foundRing + 1) break; // one more ring, in case a corner was closer
+      }
+      if (found) stop = found;
+      console.log(`glassbilen: winter - searched out to ring ${foundRing + 1}`);
+    }
+    if (stop) newState = { date: dayKey(nowMs), stop: { stopId: stop.stopId, routeId: stop.routeId, latitude: stop.latitude, longitude: stop.longitude, km: stop.km, nextDate: stop.nextDate, nextTime: stop.nextTime } };
   }
-  const withKm = stops.map((s) => ({ ...s, km: km(HOME, { lat: s.latitude, lon: s.longitude }) })).sort((a, b) => a.km - b.km);
-  const stop = withKm.find((s) => s.km <= MAX_KM) ?? null;
   if (!stop) return { stop: null };
+  // further away than MAX_KM: our own stop has a winter break
+  const winter = stop.km > MAX_KM;
 
-  const out = { stop: { id: stop.stopId, route: stop.routeId, lat: stop.latitude, lon: stop.longitude, km: stop.km, nextDate: localNoZ(stop.nextDate), nextTime: stop.nextTime } };
+  const out = { winter, stop: { id: stop.stopId, route: stop.routeId, lat: stop.latitude, lon: stop.longitude, km: stop.km, nextDate: localNoZ(stop.nextDate), nextTime: stop.nextTime } };
   try {
     const info = await api(`getSalesInfoByStop?stopId=${stop.stopId}`);
     Object.assign(out.stop, { street: info?.streetAddress ?? "", city: info?.city ?? "", cancelled: !!info?.cancelled, cancelledMessage: info?.cancelledMessage ?? null, depot: info?.depotName ?? "" });
@@ -84,7 +114,7 @@ async function gather(nowMs) {
   } catch (err) { console.error(`glassbilen: next times: ${err.message}`); }
 
   // today's visit: where the route is, the estimated arrival, the nearest van
-  if (out.stop.nextDate?.slice(0, 10) === dayKey(nowMs)) {
+  if (!winter && out.stop.nextDate?.slice(0, 10) === dayKey(nowMs)) {
     try {
       const route = (await api(`getroutebystop?stopId=${stop.stopId}`)) ?? [];
       out.route = route.map((r) => ({ id: r.stopId, lat: r.latitude, lon: r.longitude, time: r.nextTime, street: r.streetAddress }));
@@ -127,6 +157,7 @@ function answer(d, nowMs) {
   const today = dayKey(nowMs);
   if (!d.stop) return { big: "VINTERUPPEHÅLL", small: "Inga glasstopp i närheten just nu. Glassbilen tar vinterledigt i området - vi ses i vår!" };
   const s = d.stop;
+  if (d.winter) return { big: "NEJ", small: `Vinteruppehåll hos oss. Närmaste glassbil stannar ${kmText(s.km)} bort, ${niceDay(s.nextDate, today)} kl ${(s.nextTime ?? hm(s.nextDate)).split(/\s*-\s*/)[0]}.` };
   if (s.cancelled) return { big: "INSTÄLLT", small: s.cancelledMessage || "Dagens tur är inställd." };
   if (s.nextDate?.slice(0, 10) === today) {
     // the time window, e.g. "17:42 - 18:12"
@@ -266,7 +297,7 @@ function render(d, nowMs, updatedAt) {
   // ---- left top: the van on a stage, stars around it ----
   const LX = 8, LW = 404, VH = 230;
   panel(c, LX, GY, LW, VH);
-  drawVanOn(c, LX + 14, GY + 36, 9, 0, { snow: !d.stop });
+  drawVanOn(c, LX + 14, GY + 36, 9, 0, { snow: !d.stop || d.winter });
   for (const [x, y, r] of [[LX + 40, GY + 26, 9], [LX + 370, GY + 34, 7], [LX + 350, GY + 200, 10], [LX + 60, GY + 205, 6]]) star(c, x, y, r);
   glitter(c, LX + 10, GY + 10, LW - 20, VH - 20, 40, 5);
   // floor line of the stage
@@ -292,6 +323,15 @@ function render(d, nowMs, updatedAt) {
   for (const r of route) { const [x, y] = P(r); fill(c, x - 1, y - 1, visited.has(r.id) ? 5 : 3, visited.has(r.id) ? 5 : 3, 0); }
   const inv = (fn) => (x, y) => { const t = createCanvas(40, 40); fn(t, 20, 20); for (let yy = 0; yy < 40; yy++) for (let xx = 0; xx < 40; xx++) if (t.px[yy * 40 + xx]) setPixel(c, x - 20 + xx, y - 20 + yy, 0); };
   const HOUSE = inv((t, x, y) => house(t, x, y - 8)), CONE = inv((t, x, y) => cone(t, x, y - 4)), VANI = inv((t, x, y) => miniVan(t, x, y));
+  // in winter: a dashed line from home to the nearest stop, with the distance
+  if (d.winter && d.stop) {
+    const [x1, y1] = P(HOME), [x2, y2] = P({ lat: d.stop.lat, lon: d.stop.lon });
+    const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1);
+    for (let k = 0; k <= n; k++) if (Math.floor(k / 5) % 2 === 0) fill(c, Math.round(x1 + ((x2 - x1) * k) / n), Math.round(y1 + ((y2 - y1) * k) / n), 2, 2, 0);
+    const lbl = kmText(d.stop.km), mx2 = Math.round((x1 + x2) / 2) + 10, my2 = Math.round((y1 + y2) / 2) - 8;
+    fill(c, mx2 - 3, my2 - 2, textWidth(lbl, true) + 6, LINE_H + 4, 1);
+    textN(c, 1, mx2, my2, lbl, { bold: true, v: 0 });
+  }
   for (const p of pts) { const [x, y] = P(p); (p.kind === "home" ? HOUSE : p.kind === "stop" ? CONE : VANI)(x, y); }
   if (pts.length === 1) textN(c, 1, LX + 18, MY + MH / 2 + 28, "Ingen glassbil eller hållplats i närheten.", { v: 0 });
   const ly = MY + MH - 30;
@@ -315,8 +355,8 @@ function render(d, nowMs, updatedAt) {
   const rows = [];
   if (d.stop) {
     const s = d.stop;
-    rows.push(["Ditt stopp", [s.street, s.city].filter(Boolean).join(", ") || "-"]);
-    rows.push(["Avstånd", `${kmText(s.km)} hemifrån`]);
+    rows.push([d.winter ? "Närmaste stopp" : "Ditt stopp", [s.street, s.city].filter(Boolean).join(", ") || "-"]);
+    rows.push(["Avstånd", `${kmText(s.km)} hemifrån${d.winter ? " (vårt stopp har vinteruppehåll)" : ""}`]);
     rows.push(["Nästa besök", `${niceDay(s.nextDate, today)} kl ${s.nextTime ?? hm(s.nextDate)}`]);
     if (s.after) rows.push(["Därefter", `${niceDay(s.after, today)} kl ${hm(s.after)}`]);
     if (d.eta) rows.push(["Beräknas", `vid stoppet ${d.eta}`]);
@@ -325,13 +365,13 @@ function render(d, nowMs, updatedAt) {
       const done = d.route.filter((r) => visited.has(r.id)).length;
       if (idx >= 0) rows.push(["Turen", `${done} av ${d.route.length} stopp klara, ditt är nr ${idx + 1}`]);
     }
-  } else rows.push(["Ditt stopp", "inget i närheten just nu"]);
+  } else rows.push(["Närmaste stopp", "inga glasstopp inom 60 km just nu"]);
   if (d.van && d.van.km < 25) rows.push(["Närmaste bil", `${kmText(d.van.km)} från stoppet${d.van.speed > 3 ? ", i rörelse" : ", står still"}`]);
   for (const [k, v] of rows) {
     if (y + LINE_H > bottom - 40) break;
     textN(c, 1, RX + 20, y, k, { bold: true, v: 0 });
-    const lines = wrap(v, RW - 170, 2);
-    lines.forEach((t, i) => textN(c, 1, RX + 150, y + i * LINE_H, t, { v: 0 }));
+    const lines = wrap(v, RW - 186, 2);
+    lines.forEach((t, i) => textN(c, 1, RX + 166, y + i * LINE_H, t, { v: 0 }));
     y += LINE_H * lines.length + 8;
   }
   const upd = new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE, hour: "2-digit", minute: "2-digit" }).format(updatedAt);
@@ -347,7 +387,7 @@ function render(d, nowMs, updatedAt) {
     { label: "AVSTÅND", word: d.stop ? kmText(d.stop.km) : "-" },
     { emblem: true },
     { label: "BILAR UTE", word: String(d.vansOut ?? 0) },
-    { label: "I DAG", word: nd?.slice(0, 10) === today ? "JA" : "NEJ" },
+    { label: d.winter ? "HOS OSS" : "I DAG", word: d.winter ? "VINTER" : nd?.slice(0, 10) === today ? "JA" : "NEJ" },
   ];
   boxes.forEach((b, i) => {
     const x = 8 + i * (bw + 6);
@@ -370,6 +410,11 @@ async function main() {
   const a = answer(d, nowMs);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "glass.png"), png);
+  // the winter search result, reused for the rest of the day
+  if (newState) await writeFile(path.join(PUBLIC_DIR, "state.json"), JSON.stringify(newState));
+  else if (!process.env.GLASS_SAMPLE) {
+    try { const res = await fetch(`${BASE_URL}/state.json`, { signal: AbortSignal.timeout(10000) }); if (res.ok) await writeFile(path.join(PUBLIC_DIR, "state.json"), await res.text()); } catch {}
+  }
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify({
     plugin: "glassbilen",
     answer: a.big,

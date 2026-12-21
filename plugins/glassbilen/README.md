@@ -11,6 +11,12 @@ och glitter. Egen pixelglassbil, ingen logga.
   beräknad ankomst, hur långt turen kommit, närmaste bil
 - En liten karta: hemma, stoppet, glassbilen och dagens rutt
 
+Vid vinteruppehåll hos oss: svaret blir NEJ, och pluginen visar det närmaste
+stoppet som fortfarande körs - gata, avstånd hemifrån och nästa besök - med en
+streckad linje dit på kartan. API:t ger stopp nära mitten av rutan man frågar
+om, så pluginen söker i små rutor i en spiral utåt; den stora sökningen görs
+en gång per dag och sparas i `state.json`.
+
 Data: tjänsten Hitta glassbilen (hitta.hemglass.se) och API:t som dess karta
 använder. Inget officiellt öppet API - kan ändras. Säljarens namn visas aldrig.
 
