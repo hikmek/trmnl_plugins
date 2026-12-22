@@ -2,8 +2,9 @@
 // is it at our nearest stop, and where is it right now - in the pixel style of
 // an early-90s shooter with a dash of glam rock: heavy metal letters, riveted
 // panels on a stone wall, a status bar - and lightning bolts, stars and
-// glitter. A pixel van of our own (no logo), a small map with home, the stop
-// and the nearest van, and the answer in big letters.
+// glitter - in a light version: white panels with black text. A pixel van of
+// our own (no logo), a small map with home, the stop and the nearest van, and
+// the answer in big letters.
 //
 // Data: the public tracking service "Hitta glassbilen" (hitta.hemglass.se)
 // and the API its map uses - stops near a point, the next visits, today's
@@ -23,7 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { loadFont, createCanvas, drawText, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
-import { stone, bigText, bigWidth, panel } from "./doom.mjs";
+import { bigText, bigWidth, panel } from "./doom.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "glassbilen");
@@ -280,11 +281,16 @@ function render(d, nowMs, updatedAt) {
   const c = createCanvas(W, H);
   const today = dayKey(nowMs);
   const a = answer(d, nowMs);
-  stone(c, 0, 0, W, H);
+  // light look: everything is laid out dark (white on black) and the panels
+  // and the title band are turned white with black text at the end
+  const dark = [];
+  const box = (cc, x, y, w, h) => { panel(cc, x, y, w, h); dark.push([x, y, w, h]); };
+  fill(c, 0, 0, W, H, 0); // white between the panels
 
   // ---- title band: heavy metal letters, bolts and glitter ----
   const TB = 80;
   fill(c, 0, 0, W, TB);
+  dark.push([0, 0, W, TB]);
   glitter(c, 0, 0, W, TB, 140, 77);
   for (let x = 0; x < W; x += 2) { setPixel(c, x, TB - 4, 0); setPixel(c, x + 1, TB - 2, 0); }
   const title = "KOMMER GLASSBILEN?", n = 5;
@@ -296,7 +302,7 @@ function render(d, nowMs, updatedAt) {
   const GY = TB + 8, bottom = 590;
   // ---- left top: the van on a stage, stars around it ----
   const LX = 8, LW = 404, VH = 230;
-  panel(c, LX, GY, LW, VH);
+  box(c, LX, GY, LW, VH);
   drawVanOn(c, LX + 14, GY + 36, 9, 0, { snow: !d.stop || d.winter });
   for (const [x, y, r] of [[LX + 40, GY + 26, 9], [LX + 370, GY + 34, 7], [LX + 350, GY + 200, 10], [LX + 60, GY + 205, 6]]) star(c, x, y, r);
   glitter(c, LX + 10, GY + 10, LW - 20, VH - 20, 40, 5);
@@ -305,7 +311,7 @@ function render(d, nowMs, updatedAt) {
 
   // ---- left bottom: VAR ÄR DEN? - a small map ----
   const MY = GY + VH + 8, MH = bottom - MY;
-  panel(c, LX, MY, LW, MH);
+  box(c, LX, MY, LW, MH);
   textN(c, 1, LX + 18, MY + 12, "VAR ÄR DEN?", { bold: true, v: 0 });
   const pts = [{ ...HOME, kind: "home" }];
   if (d.stop) pts.push({ lat: d.stop.lat, lon: d.stop.lon, kind: "stop" });
@@ -341,7 +347,7 @@ function render(d, nowMs, updatedAt) {
 
   // ---- right: the answer, big, between lightning bolts ----
   const RX = LX + LW + 8, RW = W - RX - 8;
-  panel(c, RX, GY, RW, bottom - GY);
+  box(c, RX, GY, RW, bottom - GY);
   let y = GY + 22;
   const bigN = widthN(4, a.big, true) <= RW - 110 ? 4 : 3;
   const aw = widthN(bigN, a.big, true), ax = RX + Math.round((RW - aw) / 2);
@@ -391,12 +397,20 @@ function render(d, nowMs, updatedAt) {
   ];
   boxes.forEach((b, i) => {
     const x = 8 + i * (bw + 6);
-    panel(c, x, SY, bw, SH);
+    box(c, x, SY, bw, SH);
     if (b.emblem) { bolt(c, x + bw / 2 - 18, SY + 10, 3); star(c, x + bw / 2 + 22, SY + 22, 10); star(c, x + bw / 2 - 30, SY + 50, 6); return; }
     const nn = widthN(3, b.word, true) <= bw - 16 ? 3 : 2;
     textN(c, nn, x + Math.round((bw - widthN(nn, b.word, true)) / 2), SY + 8, b.word, { bold: true, v: 0 });
     textN(c, 1, x + Math.round((bw - textWidth(b.label, true)) / 2), SY + SH - 22, b.label, { bold: true, v: 0 });
   });
+  // turn the dark areas light: swap the colours inside
+  for (const [x, y, w, h] of dark)
+    for (let yy = Math.max(0, y); yy < Math.min(H, y + h); yy++) for (let xx = Math.max(0, x); xx < Math.min(W, x + w); xx++) {
+      const i = yy * c.w + xx;
+      c.px[i] = c.px[i] ? 0 : 1;
+    }
+  // a short dark fade at the very top, above the title
+  for (let y = 0; y < 8; y++) for (let x = 0; x < W; x++) if ((x + y) % (y + 2) === 0) setPixel(c, x, y, 1);
   return toPng(c);
 }
 

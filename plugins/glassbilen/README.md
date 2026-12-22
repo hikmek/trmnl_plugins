@@ -3,7 +3,8 @@
 Kommer glassbilen i dag, när är den vid vårt närmaste stopp, och var är den
 just nu? I pixelstil som ett tidigt 90-talsspel med en dos glamrock: tunga
 metallbokstäver, nitade paneler på stenvägg, statusrad - och blixtar, stjärnor
-och glitter. Egen pixelglassbil, ingen logga.
+och glitter, i en ljus version med vita paneler och svart text. Egen
+pixelglassbil, ingen logga.
 
 - Svaret: JA, I DAG! / JUST NU! / VAR HÄR I DAG / NEJ, INTE I DAG / INSTÄLLT /
   VINTERUPPEHÅLL
