@@ -1,10 +1,10 @@
 # glassbilen - Kommer glassbilen?
 
 Kommer glassbilen i dag, när är den vid vårt närmaste stopp, och var är den
-just nu? I pixelstil som ett tidigt 90-talsspel med en dos glamrock: tunga
-metallbokstäver, nitade paneler på stenvägg, statusrad - och blixtar, stjärnor
-och glitter, i en ljus version med vita paneler och svart text. Egen
-pixelglassbil, ingen logga.
+just nu? I söt japansk glasspixelstil (kawaii): runda stickade paneler på
+prickig bakgrund, pösiga bokstäver, アイス (aisu, glass) på katakana, en egen
+leende glassbil med mjukglass på taket (ingen logga), små glassvänner som blir
+glada eller ledsna med svaret, hjärtan, gnistor och en kaomoji.
 
 - Svaret: JA, I DAG! / JUST NU! / VAR HÄR I DAG / NEJ, INTE I DAG / INSTÄLLT /
   VINTERUPPEHÅLL
