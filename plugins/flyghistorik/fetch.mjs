@@ -40,6 +40,9 @@ const LANDVETTER = {
   2025: [1716, 1743, 1980, 2020, 2197, 2329, 2426, 2391, 2324, 2243, 1803, 1794],
   2026: [1653, 1681, 1931, 2026, 2258, 2341, 2396, 2391, 2290, 2214, 1711],
 };
+// Landvetter, landings per year before the monthly figures (all traffic;
+// Trafikanalys' statistics database, which takes them from Transportstyrelsen)
+const YEARLY = { 2019: 34681, 2020: 12126, 2021: 13678, 2022: 23742, 2023: 26019 };
 const MONTHS = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober", "November", "December"];
 const MON = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
@@ -203,11 +206,13 @@ function render(lv, weeks, info, nowMs) {
   textN(c, 1, LX + 16, TOP + 12, "LANDVETTER - LANDNINGAR PER MÅNAD", { bold: true });
   star(c, LX + LW - 26, TOP + 20, 8);
   const shown = years.slice(-3), cur = shown[shown.length - 1], prev = shown[shown.length - 2];
-  const COLS = [LX + 200, LX + 280, LX + 360], CX = LX + LW - 18;
+  const COLS = [LX + 170, LX + 236, LX + 302], CX = LX + 374, NX = LX + LW - 18;
+  const nearM = (yr, m) => info.closeByMonth[`${yr}-${String(m + 1).padStart(2, "0")}`];
   let y = TOP + 36;
   textN(c, 1, LX + 16, y, "Månad", { bold: true });
   shown.forEach((yr, i) => right(c, COLS[i], y, String(yr), true));
-  right(c, CX, y, `${String(cur).slice(2)} mot ${String(prev).slice(2)}`, true);
+  right(c, CX, y, `${String(cur).slice(2)}/${String(prev).slice(2)}`, true);
+  right(c, NX, y, "Nära", true);
   y += LINE_H + 2; dotted(c, LX + 16, LX + LW - 16, y); y += 6;
   const maxOf = Math.max(...years.flatMap((yr) => lv[yr]));
   for (let m = 0; m < 12; m++) {
@@ -218,14 +223,17 @@ function render(lv, weeks, info, nowMs) {
     });
     const a = lv[cur][m], b = lv[prev][m];
     if (a && b) right(c, CX, y, pct(a, b));
+    const nm = nearM(info.year, m);
+    right(c, NX, y, nm !== undefined ? num(nm) : "-", nm !== undefined);
     y += LINE_H + 1;
   }
   dotted(c, LX + 16, LX + LW - 16, y + 1); y += 7;
   const n = lv[cur].length;
   const sum = (arr, k = 12) => arr.slice(0, k).reduce((s, v) => s + (v ?? 0), 0);
-  textN(c, 1, LX + 16, y, n < 12 ? `Summa jan-${MON[n - 1]}` : "Summa", { bold: true });
+  textN(c, 1, LX + 16, y, n < 12 ? `Jan-${MON[n - 1]}` : "Summa", { bold: true });
   shown.forEach((yr, i) => right(c, COLS[i], y, num(sum(lv[yr], n)), true));
   right(c, CX, y, pct(sum(lv[cur], n), sum(lv[prev], n)), true);
+  right(c, NX, y, num(info.yearClose), true);
   y += LINE_H + 1;
   textN(c, 1, LX + 16, y, "Helår");
   shown.forEach((yr, i) => right(c, COLS[i], y, lv[yr].length === 12 ? num(sum(lv[yr])) : "-"));
@@ -240,48 +248,76 @@ function render(lv, weeks, info, nowMs) {
     ["Mest trafik", `${MON[hi.m]} ${hi.yr}: ${num(hi.v)} landningar`],
     ["Minst trafik", `${MON[lo.m]} ${lo.yr}: ${num(lo.v)} landningar`],
     ["Senast", `${MON[last.m]} ${last.yr}: ca ${Math.round(last.v / daysIn)} landningar/dag`],
-    ["Rörelser", `starter + landningar = ca ${num(last.v * 2)} i ${MON[last.m]}`],
+    (() => { const full = years.filter((yr) => lv[yr].length === 12).pop(); const v = full ? sum(lv[full]) : 0; return ["Mot 2019", full ? `${full}: ${num(v)}, ${pct(v, YEARLY[2019])} mot 2019 (${num(YEARLY[2019])})` : "-"]; })(),
   ];
   for (const [k, v] of facts) { textN(c, 1, LX + 16, y, k, { bold: true }); textN(c, 1, LX + 136, y, v); y += LINE_H + 1; }
   // the years side by side as bars
   y += 10; dotted(c, LX + 16, LX + LW - 16, y); y += 10;
   textN(c, 1, LX + 16, y, "PER ÅR", { bold: true }); y += LINE_H + 4;
-  const tot = years.map((yr) => ({ yr, v: sum(lv[yr]), full: lv[yr].length === 12 }));
+  const tot = [...Object.entries(YEARLY).filter(([yr]) => !lv[yr]).map(([yr, v]) => ({ yr: Number(yr), v, full: true })), ...years.map((yr) => ({ yr, v: sum(lv[yr]), full: lv[yr].length === 12 }))];
   const tmax = Math.max(...tot.map((t) => t.v));
   for (const t of tot) {
-    if (y + 22 > H - 34) break;
-    textN(c, 1, LX + 16, y + 2, String(t.yr), { bold: true });
+    if (y + 16 > H - 34) break;
+    textN(c, 1, LX + 16, y, String(t.yr), { bold: true });
     const bw = Math.round((t.v / tmax) * 250);
-    fill(c, LX + 64, y, bw, 18);
-    for (let yy = y + 2; yy < y + 16; yy++) for (let xx = LX + 66; xx < LX + 62 + bw; xx++) if ((xx + yy) % 4) setPixel(c, xx, yy, 0);
-    textN(c, 1, LX + 72 + bw, y + 2, `${num(t.v)}${t.full ? "" : ` (jan-${MON[lv[t.yr].length - 1]})`}`);
-    y += 24;
+    fill(c, LX + 64, y, bw, 14);
+    for (let yy = y + 2; yy < y + 12; yy++) for (let xx = LX + 66; xx < LX + 62 + bw; xx++) if ((xx + yy) % 4) setPixel(c, xx, yy, 0);
+    textN(c, 1, LX + 72 + bw, y, `${num(t.v)}${t.full ? "" : ` (jan-${MON[lv[t.yr].length - 1]})`}${info.closeByYear[t.yr] !== undefined ? `, nära ${num(info.closeByYear[t.yr])}` : ""}`);
+    y += 17;
   }
-  textN(c, 1, LX + 16, H - 6 - 22, "Källa: Transportstyrelsen, alla flygslag");
+  textN(c, 1, LX + 16, H - 6 - 22, "Källa: Transportstyrelsen, Trafikanalys");
   sparkle(c, LX + LW - 24, H - 22);
 
   // ---- right top: the trend curve ----
   const RX = LX + LW + 8, RW = W - RX - 6, RH = 300;
   frame(c, RX, TOP, RW, RH);
-  textN(c, 1, RX + 16, TOP + 12, "TRENDKURVA, LANDVETTER", { bold: true });
+  textN(c, 1, RX + 16, TOP + 12, "TRENDKURVA", { bold: true });
   const series = all.map((p) => p.v);
   const avg = series.map((_, i) => (i >= 11 ? series.slice(i - 11, i + 1).reduce((s, v) => s + v, 0) / 12 : null));
+  // the years before (2019 -) as their average per month, a dotted step
+  const early = Object.entries(YEARLY).filter(([yr]) => !lv[yr]).map(([yr, v]) => ({ yr: Number(yr), v: v / 12 }));
+  const nAll = early.length * 12 + series.length;
   const gx = RX + 58, gy = TOP + 40, gw = RW - 76, gh = RH - 96;
-  const vmin = Math.floor(Math.min(...series) / 250) * 250, vmax = Math.ceil(Math.max(...series) / 250) * 250;
-  const X = (i) => Math.round(gx + (i / (series.length - 1)) * gw), Y = (v) => Math.round(gy + gh - ((v - vmin) / (vmax - vmin)) * gh);
-  for (let v = vmin; v <= vmax; v += 250) {
+  const allV = [...series, ...early.map((e) => e.v)];
+  const vmin = Math.floor(Math.min(...allV) / 500) * 500, vmax = Math.ceil(Math.max(...allV) / 500) * 500;
+  const X = (i) => Math.round(gx + ((i + early.length * 12) / (nAll - 1)) * gw), Y = (v) => Math.round(gy + gh - ((v - vmin) / (vmax - vmin)) * gh);
+  for (let v = vmin; v <= vmax; v += 500) {
     for (let x = gx; x <= gx + gw; x += 6) setPixel(c, x, Y(v), 1);
     right(c, gx - 6, Y(v) - 8, num(v));
   }
   fill(c, gx, gy, 2, gh + 2); fill(c, gx, gy + gh, gw + 2, 2);
-  years.forEach((yr) => {
-    const i = all.findIndex((p) => p.yr === yr);
+  const yearStart = [...early.map((e, k) => ({ yr: e.yr, i: k * 12 - early.length * 12 })), ...years.map((yr) => ({ yr, i: all.findIndex((p) => p.yr === yr) }))];
+  yearStart.forEach(({ yr, i }) => {
     fill(c, X(i), gy + gh, 2, 6);
-    textN(c, 1, X(i) + 4, gy + gh + 6, String(yr), { bold: true });
+    textN(c, 1, X(i) + 3, gy + gh + 6, `'${String(yr).slice(2)}`, { bold: true });
   });
+  early.forEach((e, k) => {
+    const i0 = k * 12 - early.length * 12, i1 = i0 + 12;
+    for (let x = X(i0); x < X(Math.min(i1, 0)); x += 5) fill(c, x, Y(e.v) - 1, 3, 3);
+  });
+  if (early.length) textN(c, 1, X(-early.length * 12) + 6, Y(early[0].v) + 6, "snitt/mån");
   for (let i = 1; i < series.length; i++) line(c, X(i - 1), Y(series[i - 1]), X(i), Y(series[i]), 2);
-  for (let i = 0; i < series.length; i++) fill(c, X(i) - 2, Y(series[i]) - 2, 5, 5);
+  for (let i = 0; i < series.length; i++) fill(c, X(i) - 1, Y(series[i]) - 1, 4, 4);
   for (let i = 12; i < series.length; i++) if (i % 2 === 0) line(c, X(i - 1), Y(avg[i - 1]), X(i), Y(avg[i]), 3);
+  // the house's own "nära" count per month, as black bars on their own scale
+  const nearPts = all.map((p, i) => ({ i, v: nearM(p.yr, p.m) })).filter((q) => q.v !== undefined);
+  const lastMonthKey = Object.keys(info.closeByMonth).sort().pop();
+  if (lastMonthKey && !all.some((p) => `${p.yr}-${String(p.m + 1).padStart(2, "0")}` === lastMonthKey)) nearPts.push({ i: series.length, v: info.closeByMonth[lastMonthKey], extra: true });
+  const nmax = Math.max(1, ...nearPts.map((q) => q.v));
+  let lastLabel = -1e9;
+  nearPts.forEach((q, k) => {
+    const hgt = Math.max(3, Math.round((q.v / nmax) * 50)), x = Math.min(X(q.i), gx + gw - 6);
+    fill(c, x - 1, gy + gh - hgt, 3, hgt);
+    const isLast = k === nearPts.length - 1, t = num(q.v), tw2 = textWidth(t, true);
+    if (isLast) {
+      const lx = Math.min(x - Math.round(tw2 / 2), gx + gw - tw2);
+      fill(c, lx - 2, gy + gh - hgt - 18, tw2 + 4, LINE_H, 0);
+      textN(c, 1, lx, gy + gh - hgt - 17, t, { bold: true });
+      lastLabel = x;
+    }
+  });
+  fill(c, RX + RW - 168, TOP + 14, 9, 11);
+  textN(c, 1, RX + RW - 154, TOP + 12, "Nära huset/mån");
   // legend and verdict
   const LY = TOP + RH - 30;
   fill(c, RX + 16, LY + 7, 20, 2); fill(c, RX + 24, LY + 5, 5, 5);
@@ -291,7 +327,6 @@ function render(lv, weeks, info, nowMs) {
   const a1 = avg[avg.length - 1], a0 = avg[avg.length - 13] ?? avg.find((v) => v);
   const verdict = a1 > a0 * 1.01 ? "ÖKAR" : a1 < a0 * 0.99 ? "MINSKAR" : "STILLA";
   textN(c, 1, RX + 280, LY, `Trend: ${verdict} ${pct(a1, a0)}`, { bold: true });
-  star(c, RX + RW - 24, TOP + 20, 7);
 
   // ---- right bottom: the house's own count per week ----
   const SY = TOP + RH + 8;
@@ -367,7 +402,9 @@ async function main() {
   const yearTotal = yearDays.reduce((s, [, n]) => s + n, 0);
   const since = Object.keys(hist.days).sort()[0];
   const yearClose = yearDays.reduce((s2, [d]) => s2 + (hist.close[d] ?? 0), 0);
-  const info = { year: thisYear, yearTotal, yearClose, perDay: yearDays.length ? yearTotal / yearDays.length : 0, since };
+  const closeByMonth = {}, closeByYear = {};
+  for (const [d, n] of Object.entries(hist.close ?? {})) { closeByMonth[d.slice(0, 7)] = (closeByMonth[d.slice(0, 7)] ?? 0) + n; closeByYear[d.slice(0, 4)] = (closeByYear[d.slice(0, 4)] ?? 0) + n; }
+  const info = { closeByMonth, closeByYear, year: thisYear, yearTotal, yearClose, perDay: yearDays.length ? yearTotal / yearDays.length : 0, since };
 
   const png = await render(lv, weeks, info, nowMs);
   await mkdir(PUBLIC_DIR, { recursive: true });
