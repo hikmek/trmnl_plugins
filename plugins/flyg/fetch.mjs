@@ -268,8 +268,8 @@ async function backfill(st, nowMs) {
   for (const c of todo) {
     try {
       const res = await fetch(`${HEAT_URL}/${c.key}.bin.ttf`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(90000) });
-      if (res.status === 404) { if (nowMs - c.t > 3 * 3600e3) st.day.chunks.push(c.key); continue; }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (res.status === 404) { st.heatErr = `${new Date(nowMs).toISOString()} ${c.key}: 404`; if (nowMs - c.t > 3 * 3600e3) st.day.chunks.push(c.key); continue; }
+      if (!res.ok) throw new Error(`HTTP ${res.status} ${res.headers.get("content-type") ?? ""}`);
       const buf = Buffer.from(await res.arrayBuffer());
       for (const b of readHeatmap(buf, midnightMs(today))) { // only today's points
         const code = /^[A-Z]{3}\d/.test(b.flight) ? b.flight.slice(0, 3) : null;
@@ -277,7 +277,10 @@ async function backfill(st, nowMs) {
       }
       st.day.chunks.push(c.key);
       console.log(`flyg: heatmap ${c.key} read`);
-    } catch (err) { console.error(`flyg: heatmap ${c.key}: ${err.message}`); }
+    } catch (err) {
+      console.error(`flyg: heatmap ${c.key}: ${err.message}`);
+      st.heatErr = `${new Date(nowMs).toISOString()} ${c.key}: ${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ""}`;
+    }
   }
 }
 function midnightMs(day) {
