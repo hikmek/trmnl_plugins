@@ -188,6 +188,37 @@ jobs:
         continue-on-error: true
         run: node plugins/ignobel/fetch.mjs
 
+      # --- Plugin #20: flyg (Kommer flygplan? planes over the house from adsb.lol;
+      #     statistics kept in public/flyg/state.json; home from GLASS_LAT/LON.
+      #     If the run fails, the last published files are kept so the
+      #     statistics are never lost) ---
+      - name: Fetch flyg data
+        continue-on-error: true
+        env:
+          GLASS_LAT: ${{ secrets.GLASS_LAT }}
+          GLASS_LON: ${{ secrets.GLASS_LON }}
+        run: |
+          node plugins/flyg/fetch.mjs || {
+            mkdir -p public/flyg
+            for f in data.json flyg.png state.json; do
+              curl -fsSL "https://hikmek.github.io/trmnl_plugins/flyg/$f" -o "public/flyg/$f" || true
+            done
+          }
+
+      # --- Plugin #21: flyghistorik (air traffic over time: Landvetter landings
+      #     per month from Transportstyrelsen + the house's own weekly count
+      #     from flyg; must run after flyg. Keeps the last published files if
+      #     the run fails, so the daily history is never lost) ---
+      - name: Fetch flyghistorik data
+        continue-on-error: true
+        run: |
+          node plugins/flyghistorik/fetch.mjs || {
+            mkdir -p public/flyghistorik
+            for f in data.json flyghistorik.png history.json; do
+              curl -fsSL "https://hikmek.github.io/trmnl_plugins/flyghistorik/$f" -o "public/flyghistorik/$f" || true
+            done
+          }
+
       # --- Plugin #17: glassbilen (is the ice cream van coming? Hitta glassbilen;
       #     home position from the secrets GLASS_LAT / GLASS_LON) ---
       - name: Fetch glassbilen data
@@ -237,7 +268,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -272,6 +303,8 @@ jobs:
             <li><a href="nobel/data.json">nobel/data.json</a></li>
             <li><a href="glassbilen/data.json">glassbilen/data.json</a></li>
             <li><a href="ignobel/data.json">ignobel/data.json</a></li>
+            <li><a href="flyg/data.json">flyg/data.json</a></li>
+            <li><a href="flyghistorik/data.json">flyghistorik/data.json</a></li>
           </ul>
           </body></html>
           EOF
