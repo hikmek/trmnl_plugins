@@ -35,7 +35,14 @@ const HOME = {
   lat: Number(process.env.FLYG_LAT || process.env.GLASS_LAT) || 57.835,
   lon: Number(process.env.FLYG_LON || process.env.GLASS_LON) || 12.3,
 };
-const RADIUS_KM = 25;
+const RADIUS_KM = 50;
+// "nära över huset": close enough to see and hear - within 5 km of the house
+// at most 3 000 m up (not on the ground)
+const CLOSE_KM = 5, CLOSE_ALT_M = 3000;
+const isClose = (km, altM, ground) => !ground && altM !== null && km <= CLOSE_KM && altM <= CLOSE_ALT_M;
+// the picture and statistics are made at most every 15 minutes; runs in
+// between keep the last published files
+const INTERVAL_MIN = Number(process.env.FLYG_INTERVAL ?? 14);
 const UA = "trmnl-plugins-hikmek/1.0 (+https://github.com/hikmek/trmnl_plugins)";
 
 const W = 980;
@@ -139,35 +146,51 @@ async function loadState() {
 }
 const dayKey = (ms) => new Intl.DateTimeFormat("sv-SE", { timeZone: TIMEZONE }).format(ms);
 
-function updateState(st, near, nowMs) {
+function freshDay(today) { return { date: today, seen: {}, closeSeen: {}, count: 0, close: 0, airlines: {}, lowest: null, highest: null, fastest: null, closest: null, chunks: [], log: {} }; }
+
+// one plane seen near the house: s = { hex, flight, type, airline, altM, kmh,
+// km, ground, at, close }
+function addSighting(st, s) {
+  const rec = { flight: s.flight, type: s.type, altM: s.altM, kmh: s.kmh, km: Math.round(s.km * 10) / 10, at: new Date(s.at).toISOString() };
+  const better = (cur, key, cmp) => (s[key] === null || s[key] === undefined || s.ground ? cur : !cur || cmp(s[key], cur[key]) ? rec : cur);
+  const firstToday = !st.day.seen[s.hex], firstClose = s.close && !st.day.closeSeen[s.hex];
+  st.day.seen[s.hex] = 1;
+  if (s.close) st.day.closeSeen[s.hex] = 1;
+  for (const d of [st.day, st.total]) {
+    if (firstToday) {
+      d.count++;
+      if (s.airline) d.airlines[s.airline] = (d.airlines[s.airline] ?? 0) + 1;
+      if (d === st.total && s.type) d.types[s.type] = (d.types[s.type] ?? 0) + 1;
+    }
+    if (firstClose) d.close = (d.close ?? 0) + 1;
+    d.lowest = better(d.lowest, "altM", (x, y) => x < y);
+    d.highest = better(d.highest, "altM", (x, y) => x > y);
+    d.fastest = better(d.fastest, "kmh", (x, y) => x > y);
+    d.closest = !d.closest || s.km < d.closest.km ? rec : d.closest;
+  }
+  // today's schedule: when each plane passed (or will pass) closest
+  const prev = st.day.log[s.hex];
+  if (!prev || s.km < prev.km || (prev.at > s.at && s.km <= prev.km + 0.5)) st.day.log[s.hex] = { f: s.flight, t: s.type || prev?.t || "", at: s.at, km: Math.round(s.km * 10) / 10, c: s.close || prev?.c ? 1 : 0 };
+  else if (s.close) prev.c = 1;
+}
+
+function prepState(st, nowMs) {
   const today = dayKey(nowMs);
   st ??= {};
-  st.total ??= { since: today, count: 0, types: {}, airlines: {}, lowest: null, highest: null, fastest: null, closest: null };
-  if (st.day?.date !== today) st.day = { date: today, seen: {}, count: 0, airlines: {}, lowest: null, highest: null, fastest: null, closest: null };
-  const rec = (p) => ({ flight: p.flight, type: p.info?.[0] ?? p.type, altM: p.altM, kmh: p.kmh, km: Math.round(p.km * 10) / 10, at: new Date(nowMs).toISOString() });
-  const better = (cur, p, key, cmp) => (p[key] === null || p.ground ? cur : !cur || cmp(p[key], cur[key]) ? rec(p) : cur);
-  for (const p of near) {
-    const firstToday = !st.day.seen[p.hex];
-    st.day.seen[p.hex] = 1;
-    for (const s of [st.day, st.total]) {
-      if (firstToday) {
-        s.count++;
-        if (p.airline) s.airlines[p.airline] = (s.airlines[p.airline] ?? 0) + 1;
-        if (s === st.total && (p.info?.[0] ?? p.type)) s.types[p.info?.[0] ?? p.type] = (s.types[p.info?.[0] ?? p.type] ?? 0) + 1;
-      }
-      s.lowest = better(s.lowest, p, "altM", (a, b) => a < b);
-      s.highest = better(s.highest, p, "altM", (a, b) => a > b);
-      s.fastest = better(s.fastest, p, "kmh", (a, b) => a > b);
-      s.closest = !s.closest || p.km < s.closest.km ? rec(p) : s.closest;
-    }
-  }
-  // today's schedule: when each plane passes (or passed) closest to the house
-  st.day.log ??= {};
+  st.total ??= { since: today, count: 0, close: 0, types: {}, airlines: {}, lowest: null, highest: null, fastest: null, closest: null };
+  st.total.close ??= 0;
+  if (st.day?.date !== today) st.day = freshDay(today);
+  for (const k of ["closeSeen", "log"]) st.day[k] ??= {};
+  st.day.chunks ??= [];
+  st.day.close ??= 0;
+  return st;
+}
+
+function updateState(st, near, nowMs) {
   for (const p of near) {
     const at = p.pass && p.pass.min > -30 && p.pass.min < 60 ? Math.round(nowMs + p.pass.min * 60000) : nowMs;
-    const kmc = p.pass ? Math.min(p.pass.closestKm, p.km) : p.km;
-    const prev = st.day.log[p.hex];
-    st.day.log[p.hex] = { f: p.flight, t: p.info?.[0] ?? p.type ?? "", at, km: Math.round((prev && prev.at < nowMs ? Math.min(prev.km, kmc) : kmc) * 10) / 10 };
+    const kmc = p.pass && p.pass.min > -30 && p.pass.min < 60 ? Math.min(p.pass.closestKm, p.km) : p.km;
+    addSighting(st, { hex: p.hex, flight: p.flight, type: p.info?.[0] ?? p.type ?? "", airline: p.airline, altM: p.altM, kmh: p.kmh, km: kmc, ground: p.ground, at, close: isClose(kmc, p.altM, p.ground) });
   }
   // recent positions per plane, for the trail on the radar (last 30 minutes)
   st.trails ??= {};
@@ -176,9 +199,94 @@ function updateState(st, near, nowMs) {
     const keep = pts.filter((q) => nowMs - q[2] < 30 * 60000).slice(-8);
     if (keep.length) st.trails[h] = keep; else delete st.trails[h];
   }
-  if (near.length) st.last = rec(near[0]);
+  if (near.length) st.last = { flight: near[0].flight, type: near[0].info?.[0] ?? near[0].type, at: new Date(nowMs).toISOString() };
+  st.lastRun = nowMs;
   return st;
 }
+
+// ---------------------------------------------------------------------------
+// Since midnight: adsb.lol's heatmap history, one file per half hour (every
+// plane's position every 10 seconds). Each completed half hour of today is
+// read once; the planes within the radius are added to today's statistics, so
+// planes passing between two runs are counted too.
+
+const HEAT_URL = "https://adsb.lol/globe_history";
+const MAX_CHUNKS = Number(process.env.FLYG_CHUNKS ?? 8);
+
+function chunkList(nowMs, today) {
+  const out = [];
+  const start = Math.floor((nowMs - 26 * 3600e3) / 1800e3) * 1800e3;
+  for (let t = start; t + 1800e3 + 3 * 60e3 <= nowMs; t += 1800e3) {
+    if (dayKey(t + 1800e3 - 1) !== today) continue;
+    const d = new Date(t);
+    const key = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCDate()).padStart(2, "0")}/heatmap/${String(d.getUTCHours() * 2 + (d.getUTCMinutes() >= 30 ? 1 : 0)).padStart(2, "0")}`;
+    out.push({ key, t });
+  }
+  return out;
+}
+
+function readHeatmap(buf, dayStartMs) {
+  const p = new Int32Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 4));
+  const u = new Uint32Array(buf.buffer, buf.byteOffset, Math.floor(buf.byteLength / 4));
+  const dLat = (RADIUS_KM + 2) / 111.32, dLon = dLat / Math.cos((HOME.lat * Math.PI) / 180);
+  const best = new Map(), calls = new Map();
+  let ts = 0;
+  for (let i = 0; i + 3 < p.length; i += 4) {
+    if (u[i] === 0x0e7f7c9d) { ts = u[i + 1] * 4294967296 + u[i + 2]; continue; }
+    const hex = (u[i] & 0xffffff).toString(16).padStart(6, "0");
+    if (p[i + 1] > 1073741824) { // callsign record
+      const b = Buffer.alloc(8); b.writeInt32LE(p[i + 2], 0); b.writeInt32LE(p[i + 3], 4);
+      const cs = b.toString("latin1").replace(/[^A-Z0-9]/gi, "").trim();
+      if (cs) calls.set(hex, cs);
+      continue;
+    }
+    const lat = p[i + 1] / 1e6, lon = p[i + 2] / 1e6;
+    if (Math.abs(lat - HOME.lat) > dLat || Math.abs(lon - HOME.lon) > dLon || ts < dayStartMs) continue;
+    const d = km(HOME, { lat, lon });
+    if (d > RADIUS_KM) continue;
+    let alt = p[i + 3] & 0xffff; if (alt & 0x8000) alt -= 0x10000;
+    const ground = alt === -123, altM = ground ? 0 : Math.round(alt * 25 * 0.3048), kmh = Math.round(((p[i + 3] >> 16) / 10) * 1.852);
+    const close = isClose(d, altM, ground);
+    const cur = best.get(hex);
+    if (!cur || d < cur.km) best.set(hex, { hex, km: d, at: ts, altM: ground ? null : altM, ground, kmh: kmh > 0 ? kmh : null, close: close || cur?.close || false });
+    else if (close) cur.close = true;
+  }
+  for (const [hex, b] of best) b.flight = calls.get(hex) ?? hex.toUpperCase();
+  return [...best.values()];
+}
+
+async function backfill(st, nowMs) {
+  if (process.env.FLYG_HEATFIX) { // test: [hex, flight, km, at, altM, kmh, close]
+    for (const [hex, flight, kmv, at, altM, kmh, close] of JSON.parse(await readFile(process.env.FLYG_HEATFIX, "utf8"))) {
+      const code = /^[A-Z]{3}\d/.test(flight) ? flight.slice(0, 3) : null;
+      addSighting(st, { hex, flight, km: kmv, at, altM, kmh, ground: false, close: !!close, type: "", airline: code ? AIRLINES[code] ?? code : "" });
+    }
+    return;
+  }
+  const today = st.day.date;
+  const todo = chunkList(nowMs, today).filter((c) => !st.day.chunks.includes(c.key)).slice(0, MAX_CHUNKS);
+  for (const c of todo) {
+    try {
+      const res = await fetch(`${HEAT_URL}/${c.key}.bin.ttf`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(90000) });
+      if (res.status === 404) { if (nowMs - c.t > 3 * 3600e3) st.day.chunks.push(c.key); continue; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      for (const b of readHeatmap(buf, midnightMs(today))) { // only today's points
+        const code = /^[A-Z]{3}\d/.test(b.flight) ? b.flight.slice(0, 3) : null;
+        addSighting(st, { ...b, type: "", airline: code ? AIRLINES[code] ?? code : "" });
+      }
+      st.day.chunks.push(c.key);
+      console.log(`flyg: heatmap ${c.key} read`);
+    } catch (err) { console.error(`flyg: heatmap ${c.key}: ${err.message}`); }
+  }
+}
+function midnightMs(day) {
+  // local midnight of `day` in Stockholm, as UTC ms
+  const guess = Date.parse(`${day}T00:00:00Z`);
+  for (const off of [-1, -2, 0]) { const t = guess + off * 3600e3; if (dayKey(t) === day && dayKey(t - 1) !== day) return t; }
+  return guess - 3600e3;
+}
+
 const top = (obj) => Object.entries(obj ?? {}).sort((a, b) => b[1] - a[1])[0] ?? null;
 
 // ---------------------------------------------------------------------------
@@ -398,10 +506,10 @@ function render(planes, st, nowMs) {
   frame(c, RX, TOP, RW, RH);
   textN(c, 1, RX + 16, TOP + 12, "VAR ÄR PLANET?", { bold: true });
   const cx = RX + Math.round(RW / 2), cy = TOP + 34 + Math.round((RH - 44) / 2), R = Math.round((RH - 60) / 2);
-  for (const [rk, lab] of [[5, ""], [12.5, ""], [RADIUS_KM, "25 km"]]) {
+  for (const [rk, lab] of [[CLOSE_KM, ""], [25, "25"], [RADIUS_KM, "50 km"]]) {
     const rr = Math.round((rk / RADIUS_KM) * R);
     for (let a = 0; a < 360; a += rk === RADIUS_KM ? 1 : 3) setPixel(c, Math.round(cx + Math.cos((a * Math.PI) / 180) * rr), Math.round(cy + Math.sin((a * Math.PI) / 180) * rr), 1);
-    if (lab) textN(c, 1, cx + rr - textWidth(lab) - 2, cy - LINE_H - 1, lab);
+    if (lab) { fill(c, cx + 3, cy + rr - LINE_H - 2, textWidth(lab) + 2, LINE_H, 0); textN(c, 1, cx + 4, cy + rr - LINE_H - 2, lab); }
   }
   textN(c, 1, cx - 4, cy - R - 16, "N", { bold: true });
   // the house in the middle
@@ -467,37 +575,50 @@ function render(planes, st, nowMs) {
   frame(c, RX, SY, RW, H - SY - 6);
   let sy = SY + 12;
   const srow = (k, v) => {
-    if (sy + LINE_H > H - 14) return;
+    if (sy + LINE_H > H - 32) return;
     textN(c, 1, RX + 16, sy, k, { bold: true });
     textN(c, 1, RX + 176, sy, v.length > 33 ? v.slice(0, 32) + "." : v);
     sy += LINE_H + 1;
   };
   const d = st?.day ?? { count: 0 }, tot = st?.total ?? { count: 0 };
-  textN(c, 1, RX + 16, sy, `I DAG: ${d.count} PLAN`, { bold: true });
-  const since = tot.since ? ` SEDAN ${Number(tot.since.slice(8))}/${Number(tot.since.slice(5, 7))}` : "";
-  textN(c, 1, RX + Math.round(RW / 2) - 20, sy, `TOTALT: ${num(tot.count)}${since}`, { bold: true });
+  // today: all planes within the radius against those close over the house
+  textN(c, 1, RX + 16, sy, `I DAG: ${num(d.count)} INOM ${RADIUS_KM} KM`, { bold: true });
+  textN(c, 1, RX + 250, sy, `${num(d.close ?? 0)} NÄRA ÖVER HUSET`, { bold: true });
+  sy += LINE_H + 2;
+  const barW = RW - 32, part = d.count ? Math.max(d.close ? 3 : 0, Math.round(((d.close ?? 0) / d.count) * barW)) : 0;
+  frame(c, RX + 16, sy, barW, 12);
+  fill(c, RX + 16, sy, part, 12);
+  sy += 16;
+  const since = tot.since ? `, sedan ${Number(tot.since.slice(8))}/${Number(tot.since.slice(5, 7))}` : "";
+  textN(c, 1, RX + 16, sy, `Totalt ${num(tot.count)} plan, ${num(tot.close ?? 0)} nära${since}`);
+  sy += LINE_H;
+  textN(c, 1, RX + 16, sy, `Nära = inom ${CLOSE_KM} km och under ${num(CLOSE_ALT_M)} m - syns och hörs`);
   sy += LINE_H + 4;
   // the schedule: upcoming ETAs first, then the latest passes
   const log = Object.values(d.log ?? {}).sort((a, b) => a.at - b.at);
   const up = log.filter((e) => e.at > nowMs), past = log.filter((e) => e.at <= nowMs);
-  const ROWS = 6, show = [...past.slice(-Math.max(ROWS - up.length, Math.min(2, past.length))), ...up].slice(-ROWS);
+  // upcoming ETAs, the planes that were close over the house, then the latest others
+  const ROWS = 5, upS = up.slice(0, 3), last = (arr, n) => (n > 0 ? arr.slice(Math.max(0, arr.length - n)) : []);
+  const closeS = last(past.filter((e) => e.c), ROWS - upS.length);
+  const rest = last(past.filter((e) => !e.c), ROWS - upS.length - closeS.length);
+  const show = [...closeS, ...rest, ...upS].sort((a, b) => a.at - b.at);
   textN(c, 1, RX + 16, sy, "SCHEMA I DAG", { bold: true });
-  if (log.length > show.length) textN(c, 1, RX + 136, sy, `(senaste ${show.length} av ${log.length})`);
+  if (log.length > show.length) textN(c, 1, RX + 136, sy, `(urval ${show.length} av ${log.length})`);
   sy += LINE_H + 2;
   if (!show.length) { textN(c, 1, RX + 16, sy, "Inga plan ännu i dag."); sy += LINE_H; }
   for (const e of show) {
     const fut = e.at > nowMs;
     textN(c, 1, RX + 16, sy, hm(e.at), { bold: fut });
-    textN(c, 1, RX + 70, sy, e.f.slice(0, 8), { bold: fut });
-    textN(c, 1, RX + 150, sy, e.t.replace(/^(Airbus|Boeing|Bombardier|Embraer|Cessna) /, "").slice(0, 16));
-    textN(c, 1, RX + 296, sy, kmText(e.km));
-    textN(c, 1, RX + 370, sy, fut ? "ETA" : "passerade", { bold: fut });
+    textN(c, 1, RX + 70, sy, e.f.slice(0, 8), { bold: fut || e.c });
+    textN(c, 1, RX + 150, sy, e.t.replace(/^(Airbus|Boeing|Bombardier|Embraer|Cessna|Gulfstream) /, "").slice(0, 13));
+    textN(c, 1, RX + 270, sy, kmText(e.km));
+    if (e.c) textN(c, 1, RX + 342, sy, "NÄRA", { bold: true });
+    textN(c, 1, RX + 396, sy, fut ? "ETA" : "förbi", { bold: fut });
     sy += LINE_H;
   }
   sy += 4; dotted(c, RX + 16, RX + RW - 16, sy); sy += 8;
   const fmtRec = (r, key) => (r ? `${key === "altM" ? num(r.altM) + " m" : key === "kmh" ? num(r.kmh) + " km/h" : kmText(r.km)}, ${r.flight}` : "-");
   srow("Lägst i dag", fmtRec(d.lowest, "altM"));
-  srow("Högst i dag", fmtRec(d.highest, "altM"));
   srow("Snabbast i dag", fmtRec(d.fastest, "kmh"));
   srow("Närmast någonsin", fmtRec(tot.closest, "km"));
   const tt = top(tot.types);
@@ -511,6 +632,12 @@ function render(planes, st, nowMs) {
 async function main() {
   const nowMs = process.env.FLYG_NOW ? Date.parse(process.env.FLYG_NOW) : Date.now();
   await loadFont();
+  const st = prepState(await loadState(), nowMs);
+  if (st.lastRun && nowMs - st.lastRun < INTERVAL_MIN * 60000 && !process.env.FLYG_SAMPLE) {
+    console.log(`flyg: last run ${Math.round((nowMs - st.lastRun) / 60000)} min ago - keeping the published files`);
+    process.exit(3); // the workflow then copies the last published files
+  }
+  if (!process.env.FLYG_SAMPLE || process.env.FLYG_HEAT) await backfill(st, nowMs);
   let raw;
   if (process.env.FLYG_SAMPLE) raw = JSON.parse(await readFile(process.env.FLYG_SAMPLE, "utf8"));
   else {
@@ -520,7 +647,7 @@ async function main() {
   }
   const planes = raw.ac.map((a) => describe(a, raw.routes ?? {}));
   const near = planes.filter((p) => p.km <= RADIUS_KM).sort((a, b) => a.km - b.km);
-  const st = updateState(await loadState(), near, nowMs);
+  updateState(st, near, nowMs);
   const png = await render(planes, st, nowMs);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "flyg.png"), png);

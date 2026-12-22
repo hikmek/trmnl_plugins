@@ -7,7 +7,7 @@
 //    figures below are built in (2024 - Nov 2026); every run also looks for
 //    newer Excel files on Transportstyrelsen's statistics page and reads them.
 //  - This year, per week: the house's own count from the flyg plugin (planes
-//    within 25 km, seen on the runs about every 5 minutes), kept day by day
+//    within 50 km; solid part: close over the house, within 5 km and under 3 000 m), kept day by day
 //    in public/flyghistorik/history.json from 2026-12-22 on.
 //  - A table and a trend curve (monthly values plus a 12-month average).
 //
@@ -308,28 +308,27 @@ function render(lv, weeks, info, nowMs) {
       const x = bx + i * slot, top = by + bh - hgt;
       fill(c, x, top, barW, hgt);
       if (barW > 8) for (let yy = top + 2; yy < by + bh - 2; yy++) for (let xx = x + 2; xx < x + barW - 2; xx++) if ((xx + yy) % 4) setPixel(c, xx, yy, 0);
+      const ch = Math.round((w.c / maxW) * (bh - 20));
+      if (ch > 0) fill(c, x, by + bh - ch, barW, ch);
       if (w.partial) for (let yy = top - 2; yy < top; yy++) for (let xx = x; xx < x + barW; xx += 3) setPixel(c, xx, yy, 1);
-      const t = num(w.n), lw = textWidth(t);
+      const short = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", ",")}k` : String(v));
+      const t = short(w.n), lw = textWidth(t);
       textN(c, 1, x + Math.round((barW - lw) / 2), top - 18, t);
       const l = `v${w.week}`;
       textN(c, 1, x + Math.round((barW - textWidth(l)) / 2), by + bh + 4, l, { bold: w.partial });
+      const cl = String(w.c);
+      textN(c, 1, x + Math.round((barW - textWidth(cl, true)) / 2), by + bh + 20, cl, { bold: true });
     });
     fill(c, bx - 4, by + bh, bw + 8, 2);
-    // the weekly trend as a line over the bars
-    if (show.length >= 3) for (let i = 1; i < show.length; i++) {
-      const yA = by + bh - Math.round((show[i - 1].n / maxW) * (bh - 20)) - 26, yB = by + bh - Math.round((show[i].n / maxW) * (bh - 20)) - 26;
-      for (let k = 0; k <= slot; k += 4) fill(c, bx + (i - 1) * slot + barW / 2 + k, Math.round(yA + ((yB - yA) * k) / slot), 2, 2);
-    }
   }
-  let sy = by + bh + 26;
+  let sy = by + bh + 42;
   const rows = [
-    ["Denna vecka", weeks.length ? `${num(weeks[weeks.length - 1].n)} plan${weeks[weeks.length - 1].partial ? " hittills" : ""}` : "-"],
-    ["Förra veckan", weeks.length > 1 ? `${num(weeks[weeks.length - 2].n)} plan` : "-"],
-    [`Totalt ${info.year}`, `${num(info.yearTotal)} plan, snitt ${info.perDay.toFixed(1).replace(".", ",")} per dag`],
-    ["Räknat sedan", info.since ?? "-"],
+    ["Denna vecka", weeks.length ? `${num(weeks[weeks.length - 1].n)} plan, ${num(weeks[weeks.length - 1].c)} nära${weeks[weeks.length - 1].partial ? " (hittills)" : ""}` : "-"],
+    ["Förra veckan", weeks.length > 1 ? `${num(weeks[weeks.length - 2].n)} plan, ${num(weeks[weeks.length - 2].c)} nära` : "-"],
+    [`Totalt ${info.year}`, `${num(info.yearTotal)} plan, ${num(info.yearClose)} nära huset`],
   ];
   for (const [k, v] of rows) { if (sy + LINE_H > H - 30) break; textN(c, 1, RX + 16, sy, k, { bold: true }); textN(c, 1, RX + 150, sy, v); sy += LINE_H + 1; }
-  textN(c, 1, RX + 16, H - 6 - 22, "Plan inom 25 km, räknade var 5:e minut");
+  textN(c, 1, RX + 16, H - 6 - 22, `Rutig = inom 50 km, svart/tal under = nära huset`);
   return toPng(c);
 }
 
@@ -338,12 +337,18 @@ function render(lv, weeks, info, nowMs) {
 async function main() {
   const nowMs = process.env.FLYGH_NOW ? Date.parse(process.env.FLYGH_NOW) : Date.now();
   await loadFont();
-  const lv = process.env.FLYGH_OFFLINE ? LANDVETTER : await refreshLandvetter();
-
   // the daily counts: the history so far plus today from flyg's state.json
   const hist = (await loadJson(null, `${BASE_URL}/history.json`, "FLYGH_HISTORY")) ?? { days: {} };
+  // Transportstyrelsen's figures are looked up once a day
+  let lv = hist.lv ?? LANDVETTER;
+  if (!process.env.FLYGH_OFFLINE && hist.lvDate !== dayKey(nowMs)) { lv = await refreshLandvetter(); hist.lv = lv; hist.lvDate = dayKey(nowMs); }
+  for (const [yr, months] of Object.entries(LANDVETTER)) if (!lv[yr] || lv[yr].length < months.length) lv[yr] = months;
   const st = await loadJson(path.join(ROOT, "public", "flyg", "state.json"), `${FLYG_URL}/state.json`, "FLYGH_STATE").catch(() => null);
-  if (st?.day?.date) hist.days[st.day.date] = Math.max(hist.days[st.day.date] ?? 0, st.day.count ?? 0);
+  hist.close ??= {};
+  if (st?.day?.date) {
+    hist.days[st.day.date] = Math.max(hist.days[st.day.date] ?? 0, st.day.count ?? 0);
+    hist.close[st.day.date] = Math.max(hist.close[st.day.date] ?? 0, st.day.close ?? 0);
+  }
   const today = dayKey(nowMs), thisYear = Number(today.slice(0, 4));
   const tw = isoWeek(today);
 
@@ -351,8 +356,8 @@ async function main() {
   const byWeek = new Map();
   for (const [d, n] of Object.entries(hist.days)) {
     const w = isoWeek(d), key = `${w.year}-${String(w.week).padStart(2, "0")}`;
-    const cur = byWeek.get(key) ?? { year: w.year, week: w.week, n: 0, days: 0 };
-    cur.n += n; cur.days++;
+    const cur = byWeek.get(key) ?? { year: w.year, week: w.week, n: 0, c: 0, days: 0 };
+    cur.n += n; cur.c += hist.close[d] ?? 0; cur.days++;
     byWeek.set(key, cur);
   }
   let weeks = [...byWeek.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([, w]) => ({ ...w, partial: w.year === tw.year && w.week === tw.week }));
@@ -361,7 +366,8 @@ async function main() {
   const yearDays = Object.entries(hist.days).filter(([d]) => Number(d.slice(0, 4)) === thisYear);
   const yearTotal = yearDays.reduce((s, [, n]) => s + n, 0);
   const since = Object.keys(hist.days).sort()[0];
-  const info = { year: thisYear, yearTotal, perDay: yearDays.length ? yearTotal / yearDays.length : 0, since };
+  const yearClose = yearDays.reduce((s2, [d]) => s2 + (hist.close[d] ?? 0), 0);
+  const info = { year: thisYear, yearTotal, yearClose, perDay: yearDays.length ? yearTotal / yearDays.length : 0, since };
 
   const png = await render(lv, weeks, info, nowMs);
   await mkdir(PUBLIC_DIR, { recursive: true });
