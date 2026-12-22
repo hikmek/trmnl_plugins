@@ -724,6 +724,7 @@ async function main() {
     answer: near.length ? `${near.length} plan just nu` : "Inga plan just nu",
     eta: near[0] ? etaText(near[0], nowMs) ?? "" : "",
     today: st.day?.count ?? 0,
+    close: st.day?.close ?? 0,
     total: st.total?.count ?? 0,
     generated_at: new Date(nowMs).toISOString(),
     image_url: `${BASE_URL}/flyg.png?v=${createHash("md5").update(png).digest("hex").slice(0, 8)}`,
