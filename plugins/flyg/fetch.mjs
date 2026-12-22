@@ -321,10 +321,12 @@ async function backfill(st, nowMs) {
     return;
   }
   const today = st.day.date;
+  if (st.day.heatBlocked) return; // the history server refuses us today: don't keep asking
   const todo = chunkList(nowMs, today).filter((c) => !st.day.chunks.includes(c.key)).slice(0, MAX_CHUNKS);
   for (const c of todo) {
     try {
       const res = await fetch(`${HEAT_URL}/${c.key}.bin.ttf`, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(90000) });
+      if (res.status === 403) { st.day.heatBlocked = true; st.heatErr = `${new Date(nowMs).toISOString()} ${c.key}: 403 (adsb.lol släpper inte in GitHub)`; break; }
       if (res.status === 404) { st.heatErr = `${new Date(nowMs).toISOString()} ${c.key}: 404`; if (nowMs - c.t > 3 * 3600e3) st.day.chunks.push(c.key); continue; }
       if (!res.ok) throw new Error(`HTTP ${res.status} ${res.headers.get("content-type") ?? ""}`);
       const buf = Buffer.from(await res.arrayBuffer());
