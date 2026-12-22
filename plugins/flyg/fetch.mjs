@@ -205,6 +205,63 @@ function updateState(st, near, nowMs) {
 }
 
 // ---------------------------------------------------------------------------
+// Landvetter's arrivals for the next day, from Swedavia's FlightInfo API (key
+// in the GitHub secret SWEDAVIA_KEY). Fetched at most every 30 minutes, kept
+// in state.json. Whether a landing will pass over the house is guessed from
+// today: how many of the planes that landed in the last three hours came close
+// over the house (that depends on which way they land, which follows the wind).
+
+const SWEDAVIA_KEY = process.env.SWEDAVIA_KEY;
+const lowerKeys = (v) => (Array.isArray(v) ? v.map(lowerKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k.toLowerCase(), lowerKeys(x)])) : v);
+const normCs = (cs) => String(cs ?? "").replace(/\s+/g, "").toUpperCase();
+
+async function fetchArrivals(st, nowMs) {
+  if (!SWEDAVIA_KEY) return;
+  if (st.arr?.at && nowMs - st.arr.at < 30 * 60000 && !process.env.FLYG_ARRFIX) return;
+  const list = new Map();
+  let fmt = st.arr?.fmt ?? null, err = null;
+  for (const day of [0, 1].map((k) => new Date(nowMs + k * 86400e3).toISOString().slice(0, 10))) {
+    for (const f of fmt ? [fmt] : ["iso", "short"]) {
+      const ds = f === "iso" ? day : day.slice(2).replace(/-/g, "");
+      try {
+        let j;
+        if (process.env.FLYG_ARRFIX) j = JSON.parse(await readFile(process.env.FLYG_ARRFIX, "utf8"));
+        else {
+          const res = await fetch(`https://api.swedavia.se/flightinfo/v2/GOT/arrivals/${ds}`, { headers: { "Ocp-Apim-Subscription-Key": SWEDAVIA_KEY, "Cache-Control": "no-cache", Accept: "application/json", "User-Agent": UA }, signal: AbortSignal.timeout(20000) });
+          if (!res.ok) { err = `GOT/arrivals/${ds}: HTTP ${res.status}`; continue; }
+          j = await res.json();
+        }
+        const flights = lowerKeys(j).flights ?? [];
+        for (const x of flights) {
+          const t = x.arrivaltime ?? {}, id = x.flightid ?? x.flightlegidentifier?.flightid;
+          const sch = Date.parse(t.scheduledutc ?? "");
+          if (!id || !sch) continue;
+          list.set(`${id}|${sch}`, {
+            id, cs: normCs(x.flightlegidentifier?.callsign), from: x.departureairportswedish ?? x.departureairportenglish ?? "",
+            fromIata: x.flightlegidentifier?.departureairportiata ?? "", airline: x.airlineoperator?.name ?? "",
+            sch, est: Date.parse(t.estimatedutc ?? "") || null, act: Date.parse(t.actualutc ?? "") || null,
+            status: x.locationandstatus?.flightlegstatus ?? "", statusSv: x.locationandstatus?.flightlegstatusswedish ?? "",
+          });
+        }
+        if (flights.length || f === "short" || fmt) { fmt = f; break; }
+      } catch (e) { err = `GOT/arrivals/${ds}: ${e.message}`; }
+    }
+  }
+  if (list.size) st.arr = { at: nowMs, fmt, list: [...list.values()].filter((a) => (a.act ?? a.est ?? a.sch) > nowMs - 6 * 3600e3).sort((a, b) => (a.est ?? a.sch) - (b.est ?? b.sch)) };
+  st.arrErr = err && !list.size ? `${new Date(nowMs).toISOString()} ${err}` : undefined;
+}
+
+// the planes that landed in the last 3 hours, and how many came over the house
+function landingGuess(st, nowMs) {
+  const log = st.day?.log ?? {}, byCs = new Map(Object.values(log).map((e) => [normCs(e.f), e]));
+  const landed = (st.arr?.list ?? []).filter((a) => { const t = a.act ?? a.est ?? a.sch; return t <= nowMs && t > nowMs - 3 * 3600e3 && a.status !== "CAN"; });
+  const seen = landed.filter((a) => a.cs && byCs.has(a.cs));
+  const over = seen.filter((a) => byCs.get(a.cs).c);
+  return { landed: landed.length, seen: seen.length, over: over.length, likely: seen.length >= 2 ? over.length / seen.length >= 0.5 : null };
+}
+const arrTime = (a) => a.est ?? a.sch;
+
+// ---------------------------------------------------------------------------
 // Since midnight: adsb.lol's heatmap history, one file per half hour (every
 // plane's position every 10 seconds). Each completed half hour of today is
 // read once; the planes within the radius are added to today's statistics, so
@@ -599,7 +656,12 @@ function render(planes, st, nowMs) {
   sy += LINE_H + 4;
   // the schedule: upcoming ETAs first, then the latest passes
   const log = Object.values(d.log ?? {}).sort((a, b) => a.at - b.at);
-  const up = log.filter((e) => e.at > nowMs), past = log.filter((e) => e.at <= nowMs);
+  const upLive = log.filter((e) => e.at > nowMs), past = log.filter((e) => e.at <= nowMs);
+  // coming landings at Landvetter (Swedavia), with the guess if they pass over us
+  const guess = landingGuess(st, nowMs), liveCs = new Set(upLive.map((e) => normCs(e.f)));
+  const upArr = (st.arr?.list ?? []).filter((a) => arrTime(a) > nowMs && a.status !== "CAN" && !liveCs.has(a.cs) && !liveCs.has(normCs(a.id)))
+    .slice(0, 3).map((a) => ({ f: a.id, t: a.from, at: arrTime(a), km: null, c: 0, arr: true, likely: guess.likely }));
+  const up = [...upLive, ...upArr].sort((a, b) => a.at - b.at);
   // upcoming ETAs, the planes that were close over the house, then the latest others
   const ROWS = 5, upS = up.slice(0, 3), last = (arr, n) => (n > 0 ? arr.slice(Math.max(0, arr.length - n)) : []);
   const closeS = last(past.filter((e) => e.c), ROWS - upS.length);
@@ -614,9 +676,10 @@ function render(planes, st, nowMs) {
     textN(c, 1, RX + 16, sy, hm(e.at), { bold: fut });
     textN(c, 1, RX + 70, sy, e.f.slice(0, 8), { bold: fut || e.c });
     textN(c, 1, RX + 150, sy, e.t.replace(/^(Airbus|Boeing|Bombardier|Embraer|Cessna|Gulfstream) /, "").slice(0, 13));
-    textN(c, 1, RX + 270, sy, kmText(e.km));
+    textN(c, 1, RX + 270, sy, e.arr ? "landar" : kmText(e.km));
     if (e.c) textN(c, 1, RX + 342, sy, "NÄRA", { bold: true });
-    textN(c, 1, RX + 396, sy, fut ? "ETA" : "förbi", { bold: fut });
+    else if (e.arr && e.likely) textN(c, 1, RX + 342, sy, "trol.");
+    textN(c, 1, RX + 396, sy, fut ? (e.arr ? "GOT" : "ETA") : "förbi", { bold: fut });
     sy += LINE_H;
   }
   sy += 4; dotted(c, RX + 16, RX + RW - 16, sy); sy += 8;
@@ -641,6 +704,7 @@ async function main() {
     process.exit(3); // the workflow then copies the last published files
   }
   if (!process.env.FLYG_SAMPLE || process.env.FLYG_HEAT) await backfill(st, nowMs);
+  await fetchArrivals(st, nowMs);
   let raw;
   if (process.env.FLYG_SAMPLE) raw = JSON.parse(await readFile(process.env.FLYG_SAMPLE, "utf8"));
   else {
