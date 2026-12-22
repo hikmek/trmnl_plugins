@@ -24,7 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { drawMotif, motifFor, G as MG } from "./motifs.mjs";
-import { wall, skyBand, gothText, gothWidth, panel, finish, scene } from "./style.mjs";
+import { wall, skyBand, titleText, gothText, gothWidth, panel, finish, scene } from "./style.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -213,7 +213,7 @@ function renderOverview(c, year, prizes, week) {
   const TB = 80;
   skyBand(c, TB);
   const title = `NOBELPRISET ${year}`, n = 6;
-  gothText(c, title, n, Math.round((W - 120 - gothWidth(title, n)) / 2), 12, 0);
+  titleText(c, title, n, Math.round((W - 120 - gothWidth(title, n)) / 2), 12);
 
   // ---- the six categories in riveted panels ----
   const GX = 8, GY = TB + 8, gap = 8;
@@ -302,7 +302,7 @@ function renderCategory(c, year, prizes, week, ci, history = {}) {
   const TB = 80;
   skyBand(c, TB);
   const title = `NOBELPRISET ${year}`;
-  gothText(c, title, 6, Math.round((W - 120 - gothWidth(title, 6)) / 2), 12, 0);
+  titleText(c, title, 6, Math.round((W - 120 - gothWidth(title, 6)) / 2), 12);
 
   const p = prizes.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];

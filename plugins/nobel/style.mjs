@@ -5,8 +5,9 @@
 // cut corners; plain angular pixel letters. Our own drawing - nothing taken
 // from any game.
 //
-// Panels are black with paper-coloured text (v: 0); finish() draws their
-// frames on top at the end.
+// Panels are laid out black with paper-coloured text (v: 0); finish() swaps
+// the colours inside so they end up white with black text, and draws black
+// frames with cut corners on top. The sky fades from dark to white.
 
 import { setPixel } from "../weather-gb/pixeltext.mjs";
 
@@ -31,12 +32,15 @@ function chunky(c, x0, y0, w, h, f) {
 
 // the whole backdrop: sky, planet, moons, far mesas, spires, near ground
 export function wall(c) {
+  fill(c, 0, 0, W, H, 0); // plain white between the panels
+}
+export function wallLandscape(c) {
   const gwAll = Math.ceil(W / PX), ghAll = Math.ceil(H / PX);
   const pcx = gwAll * 0.72, pcy = ghAll * 0.34, pr = ghAll * 0.26;
   const ridge = (gx, base, amp, f1, f2) => base - amp * (0.55 * Math.abs(Math.sin(gx * f1)) + 0.45 * Math.abs(Math.sin(gx * f2 + 1.3)));
   chunky(c, 0, 0, W, H, (gx, gy) => {
     // ground layers from near to far
-    if (gy > ghAll - 18 + Math.sin(gx * 0.09) * 3) return 0; // near ground: black
+    if (gy > ghAll - 18 + Math.sin(gx * 0.09) * 3) return 1; // near ground
     // spires: thin sharp rock needles
     for (const [sx, sw, top] of [[gwAll * 0.12, 3, ghAll * 0.28], [gwAll * 0.18, 2, ghAll * 0.42], [gwAll * 0.86, 4, ghAll * 0.36], [gwAll * 0.93, 2, ghAll * 0.5], [gwAll * 0.42, 2, ghAll * 0.55]]) {
       const half = sw * ((gy - top) / (ghAll - top)) * 2 + 0.5;
@@ -53,22 +57,25 @@ export function wall(c) {
     if (Math.hypot(gx - gwAll * 0.2, gy - ghAll * 0.16) < 4) return 4;
     if (Math.hypot(gx - gwAll * 0.33, gy - ghAll * 0.1) < 2.2) return 3;
     // the sky: darker towards the top, with stars
-    const star = ((gx * 73 + gy * 151) % 97) === 0;
-    if (star) return 4;
-    return gy < ghAll * 0.25 ? 0 : 1;
+    // the sky fades from dark at the top to white towards the horizon
+    return Math.min(4, Math.floor((gy / (ghAll * 0.7)) * 5));
   });
 }
 
 // the title band: the same sky, darker, behind the title letters
 export function skyBand(c, h) {
-  const gw = Math.ceil(W / PX);
+  const gw = Math.ceil(W / PX), gh = Math.ceil(h / PX);
   chunky(c, 0, 0, W, h, (gx, gy) => {
-    if (((gx * 73 + gy * 151) % 89) === 0) return 4;
-    if (Math.hypot(gx - gw * 0.9, gy - 7) < 6) return gx < gw * 0.9 - 2 ? 4 : 2; // a moon
-    return 0;
+    const md = Math.hypot(gx - gw * 0.9, gy - gh * 0.45);
+    if (md < 5.5) return md > 4.5 ? 0 : gx < gw * 0.9 - 1 ? 4 : 2; // a moon with a dark rim
+    return gy < 4 ? gy : 4; // a short fade from dark at the very top to white
   });
-  // a hard horizon line under the band
-  fill(c, 0, h - 3, W, 1, 0);
+  fill(c, 0, h - 2, W, 2, 1); // a hard horizon line under the band
+}
+// the title letters: black with a white outline, so they read on the fade
+export function titleText(c, s, n, x, y) {
+  for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2], [-2, -2], [2, 2], [-2, 2], [2, -2]]) gothText(c, s, n, x + dx, y + dy, 0);
+  gothText(c, s, n, x, y, 1);
 }
 
 // plain angular pixel letters: 6 x 9 cells
@@ -114,18 +121,24 @@ export function panel(c, x, y, w, h) {
   PANELS.get(c).push([x, y, w, h]);
 }
 export function finish(c) {
+  // the panels become white with black text: swap the colours inside
+  for (const [x, y, w, h] of PANELS.get(c) ?? [])
+    for (let yy = Math.max(0, y); yy < Math.min(H, y + h); yy++) for (let xx = Math.max(0, x); xx < Math.min(W, x + w); xx++) {
+      const i = yy * c.w + xx;
+      c.px[i] = c.px[i] ? 0 : 1;
+    }
   for (const [x, y, w, h] of PANELS.get(c) ?? []) {
     const cut = 10;
     // a thin bright frame with cut corners, and a second dashed line inside
     const seg = (x0, y0, x1, y1, dash = 0) => {
       const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1);
-      for (let k = 0; k <= n; k++) if (!dash || Math.floor(k / dash) % 2 === 0) setPixel(c, Math.round(x0 + ((x1 - x0) * k) / n), Math.round(y0 + ((y1 - y0) * k) / n), 0);
+      for (let k = 0; k <= n; k++) if (!dash || Math.floor(k / dash) % 2 === 0) { const px = Math.round(x0 + ((x1 - x0) * k) / n), py = Math.round(y0 + ((y1 - y0) * k) / n); setPixel(c, px, py, 1); if (!dash) setPixel(c, px + (y0 === y1 ? 0 : 1), py + (y0 === y1 ? 1 : 0), 1); }
     };
     const pts = [[x + cut, y], [x + w - 1 - cut, y], [x + w - 1, y + cut], [x + w - 1, y + h - 1 - cut], [x + w - 1 - cut, y + h - 1], [x + cut, y + h - 1], [x, y + h - 1 - cut], [x, y + cut]];
     for (let i = 0; i < pts.length; i++) seg(...pts[i], ...pts[(i + 1) % pts.length]);
-    // knock the cut corners out to the backdrop's black
+    // knock the cut corners out to white
     for (let k = 0; k < cut; k++) for (let j = 0; j < cut - k; j++) {
-      for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + w - 1, y, -1, 1], [x, y + h - 1, 1, -1], [x + w - 1, y + h - 1, -1, -1]]) setPixel(c, cx + sx * j, cy + sy * k, 1);
+      for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x + w - 1, y, -1, 1], [x, y + h - 1, 1, -1], [x + w - 1, y + h - 1, -1, -1]]) setPixel(c, cx + sx * j, cy + sy * k, 0);
     }
     for (let i = 0; i < pts.length; i++) seg(...pts[i], ...pts[(i + 1) % pts.length]);
     seg(x + cut + 4, y + 4, x + w - cut - 5, y + 4, 6);

@@ -16,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { drawMotif, motifFor, G as MG } from "../nobel/motifs.mjs";
-import { wall, skyBand, gothText, gothWidth, panel, finish, scene } from "../nobel/style.mjs";
+import { wall, skyBand, titleText, gothText, gothWidth, panel, finish, scene } from "../nobel/style.mjs";
 import { IG } from "./data.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 
@@ -130,7 +130,7 @@ function igTitle(c, year) {
   wall(c);
   skyBand(c, 80);
   const title = `IG NOBELPRISET ${year}`;
-  gothText(c, title, 6, Math.round((W - 120 - gothWidth(title, 6)) / 2), 12, 0);
+  titleText(c, title, 6, Math.round((W - 120 - gothWidth(title, 6)) / 2), 12);
 }
 function renderIg(c, year, week, view) {
   const ig = IG[year];
