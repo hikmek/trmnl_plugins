@@ -163,7 +163,7 @@ function addSighting(st, s) {
       if (d === st.total && s.type) d.types[s.type] = (d.types[s.type] ?? 0) + 1;
     }
     if (firstClose) d.close = (d.close ?? 0) + 1;
-    d.lowest = better(d.lowest, "altM", (x, y) => x < y);
+    if (s.altM === null || s.altM === undefined || s.altM >= 50) d.lowest = better(d.lowest, "altM", (x, y) => x < y); // skip planes on or near the ground
     d.highest = better(d.highest, "altM", (x, y) => x > y);
     d.fastest = better(d.fastest, "kmh", (x, y) => x > y);
     d.closest = !d.closest || s.km < d.closest.km ? rec : d.closest;
