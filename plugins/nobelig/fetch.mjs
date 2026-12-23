@@ -59,8 +59,9 @@ function isoWeek(ms) {
   const d = new Date(`${dayKey(ms)}T12:00:00Z`);
   const day = (d.getUTCDay() + 6) % 7;
   d.setUTCDate(d.getUTCDate() - day + 3);
-  const first = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
-  return 1 + Math.round((d - first) / 86400000 / 7 - ((first.getUTCDay() + 6) % 7 - 3) / 7);
+  const jan4 = new Date(Date.UTC(d.getUTCFullYear(), 0, 4));
+  jan4.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + 3); // the Thursday of week 1
+  return 1 + Math.round((d - jan4) / (7 * 86400000));
 }
 function igYearOf(ms) {
   if (process.env.NOBELIG_IGYEAR) return Number(process.env.NOBELIG_IGYEAR);
@@ -147,22 +148,24 @@ function masthead(c, left, rightText) {
   right(c, W - 14, 30, rightText);
   hrule(c, 6, W - 6, 54, 1); hrule(c, 6, W - 6, 57, 1);
 }
-function section(c, x, y, w, label) {
-  textN(c, 1, x, y, label, { bold: true });
-  hrule(c, x + textWidth(label, true) + 8, x + w, y + 8);
+function section(c, x, y, w, label, tab = null) {
+  let lx = x;
+  if (tab) { const tw2 = textWidth(tab, true) + 12; fill(c, x, y - 3, tw2, LINE_H + 5); textN(c, 1, x + 6, y, tab, { bold: true, v: 0 }); lx = x + tw2 + 8; }
+  textN(c, 1, lx, y, label, { bold: true });
+  hrule(c, lx + textWidth(label, true) + 8, x + w, y + 8);
 }
 
 // ---- Monday-Saturday: one subject ----
 function renderSubject(c, year, prizes, hist, ci, igYear, week) {
   const cat = CATS[ci];
-  masthead(c, "Allvar och skratt", `Årgång ${year} · Nr ${ci + 1}/6 · Vecka ${week}`);
+  masthead(c, "", `Nobel ${year} · Ig Nobel ${igYear} · Nr ${ci + 1}/6 · Vecka ${week}`);
   const p = prizes?.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];
   const noEco = cat.key === "Economic Sciences" && year < 1969;
 
   // ---- ARTIKEL 1: the Nobel Prize ----
   const LX = 14, LW = 600, top = 68;
-  section(c, LX, top, LW, `ARTIKEL 1 · NOBELPRISET I ${cat.sv.toUpperCase()} ${year}`);
+  section(c, LX, top, LW, `I ${cat.sv.toUpperCase()} ${year}`, "NOBELPRISET");
   const FIG = 3, fw = MG * FIG; // the figure: 216 px
   const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
   let y = top + 26;
@@ -215,7 +218,7 @@ function renderSubject(c, year, prizes, hist, ci, igYear, week) {
   const RX = LX + LW + 16, RW = W - RX - 14;
   vrule(c, RX - 9, top, H - 10);
   const ig = igFor(cat, igYear);
-  section(c, RX, top, RW, `ARTIKEL 2 · IG NOBEL ${ig?.year ?? ""}`);
+  section(c, RX, top, RW, `${ig?.year ?? ""}`, "IG NOBELPRISET");
   let ry = top + 28;
   if (ig) {
     textN(c, 1, RX, ry, ig.cat.toUpperCase(), { bold: true }); ry += LINE_H + 6;
@@ -231,9 +234,9 @@ function renderSubject(c, year, prizes, hist, ci, igYear, week) {
 
 // ---- Sunday: the whole year ----
 function renderYear(c, year, prizes, hist, igYear, week) {
-  masthead(c, "Årets sammanfattning", `Årgång ${year} · Vecka ${week}`);
+  masthead(c, "Årets sammanfattning", `Nobel ${year} · Ig Nobel ${igYear} · Vecka ${week}`);
   const LX = 14, LW = 600, top = 68;
-  section(c, LX, top, LW, `NOBELPRISERNA ${year} - SEX SAMMANFATTNINGAR`);
+  section(c, LX, top, LW, `${year} - SEX SAMMANFATTNINGAR`, "NOBELPRISERNA");
   const cw = Math.floor((LW - 16) / 2), chh = 194;
   CATS.forEach((cat, i) => {
     const x = LX + (i % 2) * (cw + 16), y = top + 24 + Math.floor(i / 2) * (chh + 6);
@@ -248,7 +251,7 @@ function renderYear(c, year, prizes, hist, igYear, week) {
   // the Ig Nobel year
   const RX = LX + LW + 16, RW = W - RX - 14;
   vrule(c, RX - 9, top, H - 10);
-  section(c, RX, top, RW, `IG NOBEL ${igYear}`);
+  section(c, RX, top, RW, `${igYear}`, "IG NOBELPRISET");
   let ry = top + 24;
   for (const [cat, who, what] of IG[igYear]?.prizes ?? []) {
     if (ry + LINE_H * 2 > H - 10) break;
