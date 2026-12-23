@@ -226,6 +226,12 @@ jobs:
         continue-on-error: true
         run: node plugins/flygschema/fetch.mjs
 
+      # --- Plugin #23: nobelig (Nobel & Ig Nobel as a scientific journal; reads
+      #     the week's year from nobel, so it must run after nobel) ---
+      - name: Fetch nobelig data
+        continue-on-error: true
+        run: node plugins/nobelig/fetch.mjs
+
       # --- Plugin #17: glassbilen (is the ice cream van coming? Hitta glassbilen;
       #     home position from the secrets GLASS_LAT / GLASS_LON) ---
       - name: Fetch glassbilen data
@@ -275,7 +281,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema nobelig"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -313,6 +319,7 @@ jobs:
             <li><a href="flyg/data.json">flyg/data.json</a></li>
             <li><a href="flyghistorik/data.json">flyghistorik/data.json</a></li>
             <li><a href="flygschema/data.json">flygschema/data.json</a></li>
+            <li><a href="nobelig/data.json">nobelig/data.json</a></li>
           </ul>
           </body></html>
           EOF
