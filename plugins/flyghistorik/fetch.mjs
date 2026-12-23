@@ -54,6 +54,17 @@ const HOUSE_EST = {
   years: { 2025: [24.5, 12.8], 2026: [22.5, 9.9] },
   hours3: [0, 0.15, 0.67, 2.77, 0.86, 1.5, 1.0, 0.83], // nära per hour, in 3-hour blocks from 00
 };
+// 1-21 December 2026, before our own count started: estimated from adsb.lol's
+// history, 6 half hours a day (07-21 local, rotating), scaled with the
+// two-year hour profile above and pulled halfway toward the month's mean (few
+// samples per day). [nära, all within 50 km]. Drawn hatched: an estimate.
+const BACKFILL = {
+  "2026-12-01": [23, 347], "2026-12-02": [22, 360], "2026-12-03": [18, 533], "2026-12-04": [27, 387], "2026-12-05": [23, 353],
+  "2026-12-06": [10, 400], "2026-12-07": [18, 440], "2026-12-08": [10, 420], "2026-12-09": [20, 333], "2026-12-10": [19, 393],
+  "2026-12-11": [10, 500], "2026-12-12": [10, 320], "2026-12-13": [10, 473], "2026-12-14": [27, 460], "2026-12-15": [18, 300],
+  "2026-12-16": [30, 407], "2026-12-17": [15, 560], "2026-12-18": [29, 507], "2026-12-19": [32, 473], "2026-12-20": [24, 460],
+  "2026-12-21": [12, 373],
+};
 const MONTHS = ["Januari", "Februari", "Mars", "April", "Maj", "Juni", "Juli", "Augusti", "September", "Oktober", "November", "December"];
 const MON = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
@@ -337,16 +348,21 @@ function render(lv, hist, nowMs) {
   fill(c, hx0, hb, hw0, 2);
   // (2) our own count, the last 28 days
   const ox = 400, ow = 300;
-  textN(c, 1, ox, BY + 10, "VÅR EGEN RÄKNING", { bold: true });
+  textN(c, 1, ox, BY + 10, "SENASTE 28 DAGARNA", { bold: true });
   const N = 28, dayList = Array.from({ length: N }, (_, k) => dayKey(nowMs - (N - 1 - k) * 86400e3)), dv = dayList.map((d) => close[d]);
   const ob = hb, oh = BH - 82, slot = ow / N, OY = (v) => Math.round(ob - (Math.min(v, hmax0) / hmax0) * oh);
   for (let v = 0; v <= hmax0; v += 20) for (let x = ox; x <= ox + ow; x += 6) setPixel(c, x, OY(v), 1);
   for (let x = ox; x <= ox + ow; x += 3) { setPixel(c, x, OY(HOUSE_EST.perDay), 1); setPixel(c, x, OY(HOUSE_EST.perDay) + 1, 1); }
   textN(c, 1, ox + 4, OY(HOUSE_EST.perDay) - 17, `snitt ~${Math.round(HOUSE_EST.perDay)}`);
-  dv.forEach((v, k) => { if (v === undefined) return; const x = Math.round(ox + k * slot + 1), w2 = Math.max(2, Math.round(slot - 2)); fill(c, x, OY(v), w2, ob - OY(v)); });
+  dv.forEach((v, k) => {
+    if (v === undefined) return;
+    const x = Math.round(ox + k * slot + 1), w2 = Math.max(2, Math.round(slot - 2));
+    fill(c, x, OY(v), w2, ob - OY(v));
+    if (hist.est?.[dayList[k]] && w2 > 4) for (let yy = OY(v) + 1; yy < ob - 1; yy++) for (let xx = x + 1; xx < x + w2 - 1; xx++) if ((xx + yy) % 3) setPixel(c, xx, yy, 0);
+  });
   fill(c, ox, ob, ow, 2);
   textN(c, 1, ox, ob + 4, `${Number(dayList[0].slice(8))}/${Number(dayList[0].slice(5, 7))}`); textN(c, 1, ox + ow - 40, ob + 4, "i dag");
-  textN(c, 1, ox, BY + 26, `${days.length} dag${days.length === 1 ? "" : "ar"}, räknat var 15:e min`);
+  textN(c, 1, ox, BY + 26, Object.keys(hist.est ?? {}).length ? "rutig = uppskattad, svart = räknad" : `${days.length} dag${days.length === 1 ? "" : "ar"}, räknat var 15:e min`);
   // (3) when during the day: the estimate in 3-hour blocks, our own hours as dots
   const qx = 740, qw = W - 22 - qx;
   textN(c, 1, qx, BY + 10, "NÄR PÅ DYGNET?", { bold: true });
@@ -372,6 +388,8 @@ async function main() {
   for (const [yr, months] of Object.entries(LANDVETTER)) if (!lv[yr] || lv[yr].length < months.length) lv[yr] = months;
   const st = await loadJson(path.join(ROOT, "public", "flyg", "state.json"), `${FLYG_URL}/state.json`, "FLYGH_STATE").catch(() => null);
   hist.close ??= {};
+  hist.est ??= {};
+  for (const [d, [near, all]] of Object.entries(BACKFILL)) if (hist.close[d] === undefined) { hist.close[d] = near; hist.days[d] = all; hist.est[d] = 1; }
   if (st?.day?.date) {
     hist.days[st.day.date] = Math.max(hist.days[st.day.date] ?? 0, st.day.count ?? 0);
     hist.close[st.day.date] = Math.max(hist.close[st.day.date] ?? 0, st.day.close ?? 0);

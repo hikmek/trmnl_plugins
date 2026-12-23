@@ -155,81 +155,99 @@ function section(c, x, y, w, label, tab = null) {
   hrule(c, lx + textWidth(label, true) + 8, x + w, y + 8);
 }
 
-// ---- Monday-Saturday: one subject ----
+// ---- Monday-Saturday: one subject - two columns with the same structure ----
+// header tab / picture + who / why (big) / facts at the bottom
+const whyRoom = (nFacts) => (H - 10 - nFacts * (LINE_H + 2) - 12) - 10 - (68 + 30 + MG * 2 + 18 + 24);
+function whyScale(why, w, room) {
+  if (!why) return 3;
+  if (wrap(why, Math.floor(w / 3), 99).length * 46 <= room) return 3;
+  if (wrap(why, Math.floor(w / 2), 99).length * 30 <= room) return 2;
+  return 1;
+}
+function column(c, x, w, { tab, sub, pic, catName, year, whoLabel, who, inst, whyLabel, why, facts, empty, scale = 3 }) {
+  const top = 68;
+  section(c, x, top, w, sub, tab);
+  // picture + who
+  const s = 2, pw = MG * s, py = top + 30;
+  figure(c, x + 4, py, s, pic);
+  const tx = x + pw + 24, tw = w - pw - 24;
+  let y = py - 2;
+  textN(c, 2, tx, y, catName, { bold: true }); y += 44;
+  if (empty) { for (const t of wrap(empty, tw, 4)) { textN(c, 1, tx, y, t); y += LINE_H; } }
+  else {
+    textN(c, 1, tx, y, whoLabel, { bold: true }); y += LINE_H + 2;
+    for (const t of wrap(who, tw, 4)) { textN(c, 1, tx, y, t, { bold: true }); y += LINE_H; }
+    for (const t of wrap(inst ?? "", tw, 3)) { textN(c, 1, tx, y, t); y += LINE_H; }
+  }
+  // why - the biggest text on the page
+  const factsY = H - 10 - facts.length * (LINE_H + 2) - 12;
+  y = py + pw + 18;
+  if (why) {
+    section(c, x, y, w, whyLabel);
+    y += 24;
+    const room = factsY - 10 - y;
+    // the biggest size that fits: 3, 2 or 1
+    const n = Math.min(scale, whyScale(why, w, room));
+    const lines = n === 1 ? wrap(why, w, Math.floor(room / LINE_H)) : wrap(why, Math.floor(w / n), 99);
+    const lh = n === 3 ? 46 : n === 2 ? 30 : LINE_H;
+    for (const t of lines) { if (y + lh > factsY - 6) break; textN(c, n, x, y, t); y += lh; }
+  }
+  // facts
+  if (facts.length) {
+    hrule(c, x, x + w, factsY - 4);
+    facts.forEach(([k, v], i) => { const fy = factsY + 4 + i * (LINE_H + 2); textN(c, 1, x, fy, k, { bold: true }); textN(c, 1, x + 168, fy, clip(v, w - 168)); });
+  }
+}
+
 function renderSubject(c, year, prizes, hist, ci, igYear, week) {
   const cat = CATS[ci];
   masthead(c, "", `Nobel ${year} · Ig Nobel ${igYear} · Nr ${ci + 1}/6 · Vecka ${week}`);
   const p = prizes?.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];
   const noEco = cat.key === "Economic Sciences" && year < 1969;
+  const CW = Math.floor((W - 28 - 24) / 2), LX = 14, RX = LX + CW + 24;
+  vrule(c, RX - 12, 68, H - 10);
 
-  // ---- ARTIKEL 1: the Nobel Prize ----
-  const LX = 14, LW = 600, top = 68;
-  section(c, LX, top, LW, `I ${cat.sv.toUpperCase()} ${year}`, "NOBELPRISET");
-  const FIG = 3, fw = MG * FIG; // the figure: 216 px
+  // the Nobel Prize
   const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
-  let y = top + 26;
   const motives = [...new Set(ls.map((l) => unquote(l.motivation)).filter(Boolean))];
   if (!motives.length && p?.topMotivation) motives.push(unquote(p.topMotivation));
-  if (noEco) { textN(c, 2, LX, y, "Priset fanns inte än", { bold: true }); y += 36; textN(c, 1, LX, y, "Ekonomipriset instiftades 1968 och delas ut sedan 1969."); y += 24; }
-  else if (!ls.length) { textN(c, 2, LX, y, "Inget pris detta år", { bold: true }); y += 36; textN(c, 1, LX, y, "Ibland delas ett pris inte ut, till exempel under krigsåren."); y += 24; }
-  else {
-    // the motivation is the title, across the column: big when it fits in five lines
-    const title = `"${motives.join(" / ")}"`;
-    const big = wrap(title, Math.floor(LW / 2), 99);
-    const lines = big.length <= 5 ? big : wrap(title, LW, 8);
-    const n = big.length <= 5 ? 2 : 1;
-    for (const t of lines) { textN(c, n, LX, y, t); y += n === 2 ? 30 : LINE_H; }
-    y += 6;
-  }
-  // under the title: the authors to the left, the figure to the right
-  const fx = LX + LW - fw - 4, fy = y + 4;
-  figure(c, fx, fy, FIG, noEco ? "chart" : motifFor(cat.key, text));
-  textN(c, 1, fx - 4, fy + fw + 6, "Fig. 1");
-  const tw = fx - LX - 20;
-  if (ls.length) {
-    const insts = [...new Set(ls.map((l) => l.affiliation).filter(Boolean))];
-    const authors = ls.map((l) => `${l.name}${l.affiliation ? ` [${insts.indexOf(l.affiliation) + 1}]` : ""}`).join(", ");
-    for (const t of wrap(authors, tw - 20, 3)) { textN(c, 1, LX, y, t, { bold: true }); y += LINE_H; }
-    insts.slice(0, 3).forEach((s2, k) => { for (const t of wrap(`[${k + 1}] ${s2}`, tw, 2)) { textN(c, 1, LX, y, t); y += LINE_H; } });
-    y += 8;
-  }
-  // the data table
-  section(c, LX, y, tw, "DATA");
-  y += 22;
-  const rows = [];
-  for (const l of ls.slice(0, 3)) {
-    const age = !l.org && yearOfDate(l.born) ? `${year - yearOfDate(l.born)} år` : l.org ? "organisation" : "-";
-    const share = l.portion === "1" ? "hela" : l.portion ? l.portion : "-";
-    rows.push([clip(l.name, 190), age, share, l.prizesTotal > 1 ? `${l.prizesTotal} Nobelpris` : ""]);
-  }
-  if (rows.length) {
-    textN(c, 1, LX, y, "Pristagare", { bold: true }); textN(c, 1, LX + 200, y, "Ålder", { bold: true }); textN(c, 1, LX + 280, y, "Andel", { bold: true });
-    y += LINE_H + 2; dotted(c, LX, LX + tw, y - 1); y += 2;
-    for (const r of rows) { textN(c, 1, LX, y, r[0]); textN(c, 1, LX + 200, y, r[1]); textN(c, 1, LX + 280, y, r[2]); textN(c, 1, LX + 340, y, r[3]); y += LINE_H; }
-    if (ls.length > 3) { textN(c, 1, LX, y, `+ ${ls.length - 3} till`); y += LINE_H; }
-  }
-  const money = [];
-  if (p?.amount) money.push(`Prissumma ${kr(p.amount)}`);
-  if (p?.amountToday) money.push(`i dag ca ${kr(p.amountToday)}`);
-  if (money.length) { y += 4; for (const t of wrap(money.join(" · "), tw, 2)) { if (y + LINE_H > H - 10) break; textN(c, 1, LX, y, t); y += LINE_H; } }
+  const insts = [...new Set(ls.map((l) => l.affiliation).filter(Boolean))];
+  const nf = [];
+  const ages = ls.filter((l) => !l.org && yearOfDate(l.born)).map((l) => `${year - yearOfDate(l.born)} år`);
+  if (ages.length) nf.push(["Ålder vid priset", ages.join(", ")]);
+  if (ls.length > 1) nf.push(["Andel", ls.map((l) => (l.portion === "1" ? "hela" : l.portion || "-")).join(", ")]);
+  else if (ls.length) nf.push(["Andel", "hela priset"]);
+  if (p?.amount) nf.push(["Prissumma", `${kr(p.amount)}${p.amountToday ? ` (i dag ca ${kr(p.amountToday)})` : ""}`]);
+  if (ls.some((l) => l.prizesTotal > 1)) nf.push(["Flera Nobelpris", ls.filter((l) => l.prizesTotal > 1).map((l) => l.name).join(", ")]);
+  const left = {
+    tab: "NOBELPRISET", sub: `${year}`, pic: noEco ? "chart" : motifFor(cat.key, text), catName: cat.name, year,
+    whoLabel: ls.length > 1 ? "PRISTAGARE" : "PRISTAGARE", who: ls.map((l) => l.name).join(", "), inst: insts.join("; "),
+    whyLabel: "KOMMITTÉNS MOTIVERING", why: motives.length ? `"${motives.join(" / ")}"` : "",
+    facts: nf,
+    empty: noEco ? "Ekonomipriset fanns inte än - det delas ut sedan 1969." : !ls.length ? "Inget pris delades ut i år, till exempel på grund av krig." : null,
+  };
 
-  // ---- ARTIKEL 2: the Ig Nobel Prize in the same subject ----
-  const RX = LX + LW + 16, RW = W - RX - 14;
-  vrule(c, RX - 9, top, H - 10);
+  // the Ig Nobel Prize in the same subject
   const ig = igFor(cat, igYear);
-  section(c, RX, top, RW, `${ig?.year ?? ""}`, "IG NOBELPRISET");
-  let ry = top + 28;
+  const igf = [];
   if (ig) {
-    textN(c, 1, RX, ry, ig.cat.toUpperCase(), { bold: true }); ry += LINE_H + 6;
-    for (const t of wrap(ig.what, Math.floor(RW / 2), 9)) { textN(c, 2, RX, ry, t); ry += 30; }
-    ry += 6;
-    for (const t of wrap(ig.who, RW, 3)) { textN(c, 1, RX, ry, t, { bold: true }); ry += LINE_H; }
-    const s = 2, iw = MG * s, ix = RX + Math.round((RW - iw) / 2), iy = H - 10 - iw - 34;
-    if (iy > ry + 6) figure(c, ix, iy, s, igMotif(ig.cat, ig.what));
-    textN(c, 1, RX, H - 30, "Först skratta, sedan tänka.");
-  } else textN(c, 1, RX, ry, `Inget Ig Nobelpris i ${cat.sv} ännu.`);
-
+    const yr = IG[ig.year];
+    igf.push(["Ceremoni", yr?.date ? yr.date : `hösten ${ig.year}`]);
+    igf.push(["Priser det året", String(yr?.prizes?.length ?? "-")]);
+    if (ig.year !== igYear) igf.push(["Obs", `från ${ig.year}, ${igYear} saknar ${cat.sv}`]);
+    igf.push(["Idén", "först skratta, sedan tänka"]);
+  }
+  const rightCol = {
+    tab: "IG NOBELPRISET", sub: `${ig?.year ?? igYear}`, pic: ig ? igMotif(ig.cat, ig.what) : "masks", catName: (ig?.cat ?? cat.ig).toUpperCase(), year: ig?.year ?? igYear,
+    whoLabel: "VINNARE", who: ig?.who ?? "", inst: "",
+    whyLabel: "VAD DE GJORDE", why: ig?.what ?? "",
+    facts: igf, empty: ig ? null : `Inget Ig Nobelpris i ${cat.sv} ännu.`,
+  };
+  // both columns get the same text size, so they read as a pair
+  const scale = Math.min(whyScale(left.why, CW, whyRoom(left.facts.length)), whyScale(rightCol.why, CW, whyRoom(rightCol.facts.length)));
+  column(c, LX, CW, { ...left, scale });
+  column(c, RX, CW, { ...rightCol, scale });
 }
 
 // ---- Sunday: the whole year ----
