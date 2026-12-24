@@ -260,10 +260,13 @@ function renderSubject(c, year, prizes, hist, ci, igYear, week) {
   label(c, NX + 16, top, `NOBELPRISET ${year}`, "medal");
   const P = 20; // padding
   let y = top + 24;
-  const ciw = icon(c, cat.key, NX + P, y + 8, 4);
-  textN(c, 4, NX + P + ciw + 14, y, cat.name, { bold: true });
   const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
   const fs = 2, fw = MG * fs, fx = NX + NW - P - fw, fy = top + 24;
+  // the subject, as big as fits left of the picture (4, 3 or 2), icon in the same size
+  const room = fx - NX - P - 16;
+  let tn = 4; while (tn > 2 && (ICONS[cat.key][0].length * tn + 14 + widthN(tn, cat.name, true)) > room) tn--;
+  const ciw = icon(c, cat.key, NX + P, y + Math.round((16 * tn - iconH(cat.key, tn)) / 2), tn);
+  textN(c, tn, NX + P + ciw + 14, y + (4 - tn) * 8, cat.name, { bold: true });
   figure(c, fx, fy, fs, noEco ? "chart" : motifFor(cat.key, text));
   y += 72;
   const tw = fx - NX - P - 20;
@@ -278,7 +281,7 @@ function renderSubject(c, year, prizes, hist, ci, igYear, week) {
     if (insts.length) icon(c, "place", NX + P + 4, y + 2, 2);
     for (const t of wrap(insts.join("; "), tw - 26, 2)) { textN(c, 1, NX + P + 26, y, t); y += LINE_H; }
     // why: the motivation, big, with a large opening quote mark
-    y = Math.max(y + 16, fy + fw + 20);
+    y = Math.max(y + 30, fy + fw + 24);
     const motives = [...new Set(ls.map((l) => unquote(l.motivation)).filter(Boolean))];
     if (!motives.length && p?.topMotivation) motives.push(unquote(p.topMotivation));
     textN(c, 4, NX + P - 4, y - 14, "\u201c", { bold: true });
@@ -310,7 +313,9 @@ function renderSubject(c, year, prizes, hist, ci, igYear, week) {
   iy += fitText(c, IX + P, iy, IW - 2 * P, ify - iy - whoH - 24, ig.what, [2, 1]) + 12;
   icon(c, "person", IX + P, iy + 2, 2);
   for (const t of wrap(ig.who, IW - 2 * P - 18, 3)) { textN(c, 1, IX + P + 18, iy, t, { bold: true }); iy += LINE_H; }
-  figure(c, ifx, ify, is, igMotif(ig.cat, ig.what));
+  // the picture: big and centred under the text when there is room, else small in the corner
+  if (bottom - 46 - (iy + 20) >= MG * 2 + 8) figure(c, IX + Math.round((IW - MG * 2) / 2), iy + 20 + Math.round((bottom - 46 - (iy + 20) - MG * 2) / 2), 2, igMotif(ig.cat, ig.what));
+  else figure(c, ifx, ify, is, igMotif(ig.cat, ig.what));
   hrule(c, IX + P, IX + IW - P, bottom - 36, 1);
   icon(c, "smile", IX + P, bottom - 26, 2);
   textN(c, 1, IX + P + 26, bottom - 26, "Först skratta, sedan tänka.");
