@@ -25,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { drawMotif, motifFor, G as MG } from "../nobel/motifs.mjs";
 import { IG } from "../ignobel/data.mjs";
+import { MOTIV_SV } from "./motiv-sv.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth as tw0, wrap as wrap0, toPng, LINE_H, hasGlyph } from "../weather-gb/pixeltext.mjs";
 // letters the pixel font lacks (è, ő, ...) fall back to the plain letter
 const safe = (t) => [...String(t)].map((ch) => (hasGlyph(ch) ? ch : ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "") || "?")).join("");
@@ -126,6 +127,12 @@ const fmtNum = (n) => Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, 
 const kr = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} milj. kr` : `${fmtNum(n)} kr`);
 const yearOfDate = (d) => (d && /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : null);
 const clip = (t, w, bold = false) => { if (textWidth(t, bold) <= w) return t; let s = t; while (s.length > 2 && textWidth(s + "...", bold) > w) s = s.slice(0, -1); return s.replace(/\s+\S*$/, "") + "..."; };
+// everything in Swedish: our translation when the API only has English, and
+// university names turned Swedish
+const isEnglish = (t) => /^(for|in recognition|the|as a|through)\b/i.test(String(t ?? "").trim());
+const motivSv = (year, l) => (isEnglish(l.motivation) ? MOTIV_SV[`${year}|${l.id}`] ?? l.motivation : l.motivation);
+const CITY_SV = { Munich: "München", Vienna: "Wien", Copenhagen: "Köpenhamn", Rome: "Rom", Prague: "Prag", Warsaw: "Warszawa", Brussels: "Bryssel", Lisbon: "Lissabon", Athens: "Aten", Moscow: "Moskva", Cologne: "Köln", Leiden: "Leiden", Geneva: "Genève", Gothenburg: "Göteborg", Uppsala: "Uppsala" };
+const instSv = (t) => String(t ?? "").replace(/\b(Munich|Vienna|Copenhagen|Rome|Prague|Warsaw|Brussels|Lisbon|Athens|Moscow|Cologne|Geneva|Gothenburg)\b/g, (m) => CITY_SV[m]).replace(/\bUniversity of ([^,]+)/g, "$1s universitet").replace(/([A-ZÅÄÖ][\wåäöéü-]+) University\b/g, "$1s universitet").replace(/\bInstitute of Technology\b/g, "tekniska högskola").replace(/\bInstitute\b/g, "institut").replace(/\bss universitet/g, "s universitet");
 const unquote = (m) => String(m ?? "").replace(/^["“”]+|["“”]+$/g, "");
 
 // a motif as a figure: black ink on white, in a thin frame
@@ -266,7 +273,7 @@ function sheetSection(c, x, y, w, text) {
 // key ........ value, the value may wrap
 function dataRows(c, x, y, w, rows, kw = 130, maxY = H) {
   for (const [k, v, bold] of rows) {
-    const lines = wrap(String(v), w - kw, 2);
+    const lines = wrap(String(v), bold ? Math.floor((w - kw) * 0.88) : w - kw, 2);
     if (y + LINE_H * lines.length > maxY) break;
     textN(c, 1, x, y, k);
     for (let xx = x + textWidth(k) + 4; xx < x + kw - 6; xx += 4) setPixel(c, xx, y + 12, 1);
@@ -288,15 +295,16 @@ function sheetCard(c, x, top, w, bottom, o) {
   label(c, x + 16, top, o.label, o.labelIcon);
   const pw = MG, px = x + w - P - pw;
   let y = top + 22;
-  let tn = 3; while (tn > 2 && (ICONS[o.catKey]?.[0].length ?? 0) * tn + 12 + widthN(tn, o.catName, true) > px - x - P - 12) tn--;
-  const ciw = ICONS[o.catKey] ? icon(c, o.catKey, x + P, y + Math.round((16 * tn - iconH(o.catKey, tn)) / 2), tn) + 12 : 0;
-  textN(c, tn, x + P + ciw, y, o.catName, { bold: true });
-  if (o.subtitle) textN(c, 1, x + P, y + 16 * tn + 4, o.subtitle);
+  // the picture top right; the data sheet beside it
   if (o.pic) { figure(c, px, y, 1, o.pic); textN(c, 1, px - 4, y + pw + 6, "Fig. 1"); }
-  y = Math.max(y + 16 * tn + 26, y + pw + 26);
-  if (o.empty) { fitText(c, x + P, y, w - 2 * P, 120, o.empty, [2, 1]); return; }
-  y = sheetSection(c, x + P, y, w - 2 * P, "DATABLAD");
-  y = dataRows(c, x + P, y, w - 2 * P, o.rows, o.kw ?? 140, bottom - 150);
+  if (o.empty) { fitText(c, x + P, y, px - x - P - 16, 140, o.empty, [2, 1]); return; }
+  y = sheetSection(c, x + P, y, px - x - P - 16, "DATABLAD");
+  const rows1 = [], rows2 = [];
+  let ry = y;
+  for (const r of o.rows) (ry < top + 22 + pw + 20 ? rows1 : rows2).push(r), (ry += LINE_H * wrap(String(r[1]), px - x - P - 16 - (o.kw ?? 140), 2).length + 3);
+  y = dataRows(c, x + P, y, px - x - P - 16, rows1, o.kw ?? 140, bottom - 150);
+  y = Math.max(y, top + 22 + pw + 26);
+  y = dataRows(c, x + P, y, w - 2 * P, rows2, o.kw ?? 140, bottom - 150);
   const tlH = o.timeline ? o.timelineH : 0;
   y = sheetSection(c, x + P, y + 6, w - 2 * P, o.textLabel);
   fitText(c, x + P, y, w - 2 * P, bottom - y - tlH - 18, o.text, [2, 1].filter((n) => n <= (o.textMax ?? 2)));
@@ -312,21 +320,26 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
   const p = prizes?.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];
   const noEco = cat.key === "Economic Sciences" && year < 1969;
-  const top = TOPBAR + 20, bottom = H - STRIP - 8;
+  // the subject, once, across both sheets
+  const hy = TOPBAR + 8;
+  const hiw = icon(c, cat.key, M, hy + Math.round((48 - iconH(cat.key, 3)) / 2), 3);
+  textN(c, 3, M + hiw + 16, hy, cat.name, { bold: true });
+  right(c, W - M, hy + 16, `Nobelpriset i ${cat.sv} ${year} och Ig Nobelpriset ${igYear}`);
+  const top = hy + 72, bottom = H - STRIP - 8;
   const NW = 584, NX = M, IX = NX + NW + 16, IW = W - M - IX;
   const h = history?.[cat.key];
 
   // ---- the Nobel data sheet ----
   const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
-  const motives = [...new Set(ls.map((l) => unquote(l.motivation)).filter(Boolean))];
-  if (!motives.length && p?.topMotivation) motives.push(unquote(p.topMotivation));
+  const motives = [...new Set(ls.map((l) => unquote(motivSv(year, l))).filter(Boolean))];
+  if (!motives.length && p?.topMotivation && !isEnglish(p.topMotivation)) motives.push(unquote(p.topMotivation));
   const rows = [];
   for (const l of ls.slice(0, 2)) {
     const b = yearOfDate(l.born), d = yearOfDate(l.died);
     rows.push([ls.length > 1 ? "Pristagare" : "Pristagare", l.fullName || l.name, true]);
     if (b) rows.push(["Född", `${dateSv(l.born)}, ${l.bornPlace || "-"}${l.countryNow && !(l.bornPlace || "").includes(l.countryNow) ? ` (nu ${l.countryNow})` : ""}`]);
     if (b) rows.push(["Ålder vid priset", `${year - b} år${d ? ` · levde ${d - b} år, till ${d}` : ""}`]);
-    if (l.affiliation) rows.push(["Institution", l.affiliation]);
+    if (l.affiliation) rows.push(["Institution", instSv(l.affiliation)]);
   }
   if (ls.length > 2) rows.push(["Fler", ls.slice(2).map((l) => l.name).join(", ")]);
   if (ls.length) rows.push(["Andel", ls.map((l) => (l.portion === "1" ? "1/1" : l.portion || "-")).join(" + ")]);
@@ -345,13 +358,13 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
       const ly0 = y, X = (v) => Math.round(x + 150 + ((v - a0) / (a1 - a0)) * (w - 150));
       lives.forEach((l, k) => {
         const yy = ly0 + k * 18, b = yearOfDate(l.born), d = yearOfDate(l.died) ?? Math.max(year, 2026);
-        const nm = textWidth(l.name) <= 140 ? l.name : l.name.split(" ").pop();
+        const parts = l.name.split(" "); let nm = l.name; for (let k = 1; textWidth(nm) > 140 && k < parts.length; k++) nm = parts.slice(k).join(" ");
         textN(cc, 1, x, yy - 6, clip(nm, 140));
         fill(cc, X(b), yy, X(d) - X(b), 3);
         fill(cc, X(year) - 3, yy - 4, 7, 11); // the prize
       });
       axis(cc, x + 150, ly0 + lives.length * 18 - 4, w - 150, a0, a1, a1 - a0 > 60 ? 20 : 10);
-      fill(cc, x + w - 74, y - 26, 7, 11); textN(cc, 1, x + w - 62, y - 28, "= priset");
+      fill(cc, x + w - 84, y - 30, 84, LINE_H + 2, 0); fill(cc, x + w - 74, y - 27, 7, 11); textN(cc, 1, x + w - 62, y - 29, "= priset");
     } : null,
     empty: noEco ? "Ekonomipriset fanns inte än. Det delas ut sedan 1969." : !ls.length ? "Inget pris delades ut detta år." : null,
   };
@@ -362,7 +375,7 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
   const yrs = Object.keys(IG).map(Number).sort((a, b) => a - b);
   const yr = ig && IG[ig.year];
   const igo = {
-    label: `IG NOBEL ${ig?.year ?? igYear}`, labelIcon: "smile", dashed: true, catKey: igc?.key ?? cat.key, catName: (ig?.cat ?? cat.ig).toUpperCase(),
+    label: `IG NOBELPRISET ${ig?.year ?? igYear}`, labelIcon: "smile", dashed: true, catKey: igc?.key ?? cat.key, catName: (ig?.cat ?? cat.ig).toUpperCase(),
     pic: ig ? igMotif(ig.cat, ig.what) : null, kw: 120,
     rows: ig ? [["Vinnare", ig.who, true], ["Ceremoni", yr?.date ? dateSv(yr.date) : `hösten ${ig.year}`], ["Priser i år", `${yr?.prizes?.length ?? "-"} st`], ["Ig-år nr", `${yrs.indexOf(ig.year) + 1} av ${yrs.length}`], ["Mot Nobel", `${ig.year - year} år efter ${year}`]] : [],
     textLabel: "VAD DE GJORDE", text: ig?.what ?? "",
@@ -402,7 +415,7 @@ function renderYear(c, year, prizes, hist, igYear, week) {
     const p = prizes?.find((q) => q.category === cat.key), ls = p?.laureates ?? [];
     let yy = y + 36;
     if (!ls.length) { textN(c, 1, x, yy, cat.key === "Economic Sciences" && year < 1969 ? "Fanns inte än (sedan 1969)" : "Inget pris detta år"); return; }
-    const m = unquote(ls[0].motivation || p.topMotivation);
+    const m = unquote(motivSv(year, ls[0]) || p.topMotivation);
     // the prize's own picture to the left, the names and the motivation beside it
     figure(c, x + 4, yy + 4, 1, motifFor(cat.key, ls.map((l) => l.motivation).join(" ")));
     const tx = x + MG + 18, tw2 = cw - MG - 18;
