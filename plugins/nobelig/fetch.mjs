@@ -26,6 +26,8 @@ import { createHash } from "node:crypto";
 import { drawMotif, motifFor, G as MG } from "../nobel/motifs.mjs";
 import { IG } from "../ignobel/data.mjs";
 import { MOTIV_SV } from "./motiv-sv.mjs";
+import { uniquePortrait, building, sexOf, hash, rng, PW, PH } from "./portrait.mjs";
+import { domainFor } from "./domains.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth as tw0, wrap as wrap0, toPng, LINE_H, hasGlyph } from "../weather-gb/pixeltext.mjs";
 // letters the pixel font lacks (è, ő, ...) fall back to the plain letter
 const safe = (t) => [...String(t)].map((ch) => (hasGlyph(ch) ? ch : ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "") || "?")).join("");
@@ -257,61 +259,108 @@ function fitText(c, x, y, w, h, text, sizes = [3, 2, 1], bold = false) {
   return 0;
 }
 
-// ---- Monday-Saturday: a data sheet for each prize, the same structure ----
-//   label / icon + SUBJECT / Fig. 1 (top right) /
-//   DATABLAD  key ........ value rows (the measurable facts) /
-//   MOTIVERING or VAD DE GJORDE  (the abstract, as big as fits) /
-//   TIDSLINJE  a measured axis: the laureates' lives with the prize marked,
-//              or where this Ig Nobel year sits in 1991 -> now
-const MON_SV = ["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
-const dateSv = (d) => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? `${Number(d.slice(8, 10))} ${MON_SV[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : d || "-");
-function sheetSection(c, x, y, w, text) {
-  textN(c, 1, x, y, text, { bold: true });
-  hrule(c, x + textWidth(text, true) + 8, x + w, y + 8);
-  return y + LINE_H + 6;
-}
-// key ........ value, the value may wrap
-function dataRows(c, x, y, w, rows, kw = 130, maxY = H) {
-  for (const [k, v, bold] of rows) {
-    const lines = wrap(String(v), bold ? Math.floor((w - kw) * 0.88) : w - kw, 2);
-    if (y + LINE_H * lines.length > maxY) break;
-    textN(c, 1, x, y, k);
-    for (let xx = x + textWidth(k) + 4; xx < x + kw - 6; xx += 4) setPixel(c, xx, y + 12, 1);
-    lines.forEach((t, i) => textN(c, 1, x + kw, y + i * LINE_H, t, { bold }));
-    y += LINE_H * lines.length + 3;
+// ---- Monday-Saturday: one subject, two prizes with the same structure ----
+//   Fig. (an interpretation of the prize as a picture) + the people (fictional
+//   portraits, not likenesses) / the motivation / the narrow field behind it
+const grid = (c, x, y, g, s = 2) => { for (let yy = 0; yy < PH; yy++) for (let xx = 0; xx < PW; xx++) if (g[yy * PW + xx]) fill(c, x + xx * s, y + yy * s, s, s); };
+const PATTERN = { Physics: "rings", Chemistry: "hex", "Physiology or Medicine": "cells", Literature: "lines", Peace: "rays", "Economic Sciences": "grid" };
+
+// the prize as a picture: its motif, large, on a background that belongs to the subject
+function scene(c, x, y, w, h, motif, pattern, seed) {
+  const s = Math.max(1, Math.min(2, Math.floor(Math.min(w - 8, h - 8) / MG)));
+  const mw = MG * s, mx = Math.round((w - mw) / 2), my = Math.round((h - mw) / 2);
+  const px = drawMotif(motif), mask = new Uint8Array(w * h), halo = new Uint8Array(w * h);
+  for (let yy = 0; yy < MG; yy++) for (let xx = 0; xx < MG; xx++) if (px[yy * MG + xx]) for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) mask[(my + yy * s + b) * w + mx + xx * s + a] = 1;
+  const R = 5;
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) if (mask[yy * w + xx]) for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const X = xx + a, Y = yy + b; if (X >= 0 && Y >= 0 && X < w && Y < h) halo[Y * w + X] = 1; }
+  const r = rng(hash(seed));
+  const circles = Array.from({ length: 18 }, () => [r() * w, r() * h, 4 + r() * 9]);
+  const bits = Array.from({ length: 46 }, () => [Math.floor(r() * w), Math.floor(r() * h), Math.floor(r() * 3)]);
+  const cx = w / 2, cy = h / 2;
+  for (let yy = 4; yy < h - 4; yy++) for (let xx = 4; xx < w - 4; xx++) {
+    if (halo[yy * w + xx]) continue;
+    let on = false;
+    if (pattern === "rings") on = Math.round(Math.hypot(xx - cx, yy - cy)) % 12 === 0 && (xx + yy) % 2 === 0;
+    else if (pattern === "hex") { const off = (Math.floor(yy / 10) % 2) * 6; on = yy % 10 < 2 && (xx + off) % 12 < 2; }
+    else if (pattern === "cells") on = circles.some(([a, b, rr]) => Math.abs(Math.hypot(xx - a, yy - b) - rr) < 0.6);
+    else if (pattern === "lines") on = (yy % 10 === 0 && xx % 2 === 0) || xx === 16;
+    else if (pattern === "rays") on = Math.floor((Math.atan2(h + 40 - yy, xx - cx) * 20) / Math.PI) % 2 === 0 && (xx + yy) % 3 === 0;
+    else if (pattern === "grid") on = (xx % 12 === 0 || yy % 12 === 0) && (xx + yy) % 2 === 0;
+    else on = bits.some(([a, b, k]) => (k === 0 ? xx - a >= 0 && xx - a < 3 && yy - b >= 0 && yy - b < 3 : k === 1 ? (xx === a && Math.abs(yy - b) <= 2) || (yy === b && Math.abs(xx - a) <= 2) : xx - a === yy - b && xx - a >= 0 && xx - a < 5));
+    if (on) setPixel(c, x + xx, y + yy, 1);
   }
-  return y;
+  for (let i = 0; i < w * h; i++) if (mask[i]) setPixel(c, x + (i % w), y + Math.floor(i / w), 1);
+  card(c, x, y, w, h);
 }
-// a measured axis from a0 to a1 with ticks
-function axis(c, x, y, w, a0, a1, step) {
-  hrule(c, x, x + w, y, 1);
-  const X = (v) => Math.round(x + ((v - a0) / (a1 - a0)) * w);
-  for (let v = Math.ceil(a0 / step) * step; v <= a1; v += step) { fill(c, X(v), y, 1, 4); const t = String(v); textN(c, 1, Math.min(Math.max(X(v) - textWidth(t) / 2, x), x + w - textWidth(t)), y + 6, t); }
-  return X;
+function figCap(c, x, yb, w, t) { // an inverted caption in the picture's lower left corner
+  let s = t; while (s.length > 4 && textWidth(s) > w - 16) s = s.slice(0, -1);
+  if (s !== t) s = s.slice(0, -1) + ".";
+  fill(c, x, yb - LINE_H - 4, textWidth(s) + 12, LINE_H + 4);
+  textN(c, 1, x + 6, yb - LINE_H - 2, s, { v: 0 });
 }
-function sheetCard(c, x, top, w, bottom, o) {
-  const P = 18;
-  card(c, x, top, w, bottom - top, o.dashed);
-  label(c, x + 16, top, o.label, o.labelIcon);
-  const pw = MG, px = x + w - P - pw;
-  let y = top + 22;
-  // the picture top right; the data sheet beside it
-  if (o.pic) { figure(c, px, y, 1, o.pic); textN(c, 1, px - 4, y + pw + 6, "Fig. 1"); }
-  if (o.empty) { fitText(c, x + P, y, px - x - P - 16, 140, o.empty, [2, 1]); return; }
-  y = sheetSection(c, x + P, y, px - x - P - 16, "DATABLAD");
-  const rows1 = [], rows2 = [];
-  let ry = y;
-  for (const r of o.rows) (ry < top + 22 + pw + 20 ? rows1 : rows2).push(r), (ry += LINE_H * wrap(String(r[1]), px - x - P - 16 - (o.kw ?? 140), 2).length + 3);
-  y = dataRows(c, x + P, y, px - x - P - 16, rows1, o.kw ?? 140, bottom - 150);
-  y = Math.max(y, top + 22 + pw + 26);
-  y = dataRows(c, x + P, y, w - 2 * P, rows2, o.kw ?? 140, bottom - 150);
-  const tlH = o.timeline ? o.timelineH : 0;
-  y = sheetSection(c, x + P, y + 6, w - 2 * P, o.textLabel);
-  fitText(c, x + P, y, w - 2 * P, bottom - y - tlH - 18, o.text, [2, 1].filter((n) => n <= (o.textMax ?? 2)));
-  prizeCard.textSize = fitText.last;
-  if (o.timeline) { const ty = bottom - tlH - 4; sheetSection(c, x + P, ty, w - 2 * P, "TIDSLINJE"); o.timeline(c, x + P, ty + 24, w - 2 * P); }
+function sec(c, x, y, w, t) { textN(c, 1, x, y, t, { bold: true }); hrule(c, x + textWidth(t, true) + 8, x + w, y + 8); return y + LINE_H + 8; }
+function lines(c, x, y, w, t, max, bold = false) {
+  const ls = wrap(t, bold ? Math.floor(w * 0.88) : w, 99), out = ls.slice(0, max);
+  out.forEach((s, i) => textN(c, 1, x, y + i * LINE_H, i === max - 1 && ls.length > max ? clip(s + " ...", w, bold) : s, { bold }));
+  return out.length * LINE_H;
 }
-function prizeCard() {} // keeps the measured text size between the two passes
+// the field of knowledge: its name big, what it is, and where it is today
+function domainH(d, w, n = 1) {
+  const tsz = textWidth(d.title, true) * 2 <= w ? 2 : 1, lh = n === 1 ? LINE_H : 16 * n - 2;
+  return { tsz, h: LINE_H + 8 + (tsz === 2 ? 30 : 20) + wrap(d.what, Math.floor(w / n), 99).length * lh + 6 + wrap(`I dag: ${d.today}`, w, 99).length * LINE_H };
+}
+function domainBlock(c, x, y, w, head, d, n = 1) {
+  let yy = sec(c, x, y, w, head);
+  const { tsz } = domainH(d, w, n), lh = n === 1 ? LINE_H : 16 * n - 2;
+  textN(c, tsz, x, yy, d.title, { bold: true }); yy += tsz === 2 ? 30 : 20;
+  wrap(d.what, Math.floor(w / n), 99).forEach((t) => { textN(c, n, x, yy, t); yy += lh; });
+  yy += 6;
+  textN(c, 1, x, yy, "I dag:", { bold: true });
+  const t = wrap(`I dag: ${d.today}`, w, 99);
+  t.forEach((s, i) => textN(c, 1, i === 0 ? x + textWidth("I dag: ", true) : x, yy + i * LINE_H, i === 0 ? s.replace(/^I dag: /, "") : s));
+}
+// the text and the field share the space below the picture: the text as big
+// as fits, the field right after it, its own text bigger when there is room
+function textAndDomain(c, x, y, w, bottom, head, text, sizes, dhead, d) {
+  const probe = createCanvas(W, H);
+  let ty = sec(c, x, y, w, head);
+  const used = text ? fitText(probe, x, ty, w, bottom - domainH(d, w).h - 14 - ty, text, sizes) : 0;
+  if (text) fitText(c, x, ty, w, used, text, [fitText.last]);
+  const dy = ty + used + 14, room = bottom - dy;
+  const n = domainH(d, w, 2).h <= room ? 2 : 1;
+  domainBlock(c, x, Math.max(dy, bottom - domainH(d, w, n).h), w, dhead, d, n);
+}
+
+// the pictures never repeat the subject's own icon in the heading, nor each other
+const HEAD_MOTIF = { Physics: "atom", Chemistry: "molecule", "Physiology or Medicine": "heart", Literature: "book", Peace: "dove", "Economic Sciences": "chart" };
+const ALT = { Physics: ["light", "electron", "particles", "magnet"], Chemistry: ["crystal", "protein", "battery", "microscope"], "Physiology or Medicine": ["microscope", "cell", "dna", "brain"], Literature: ["lyre", "masks"], Peace: ["handshake", "torch", "wheat", "tents"], "Economic Sciences": ["bank", "chess", "factory", "gavel"] };
+const IG_ALT = ["masks", "brain", "chess", "particles", "cell", "light", "crystal", "magnet", "electron", "lyre"];
+function pickMotifs(catKey, nText, ig, noEco) {
+  const head = HEAD_MOTIF[catKey];
+  let n = noEco ? null : motifFor(catKey, nText);
+  if (n && n === head) n = ALT[catKey].find((m) => m !== head) ?? n;
+  let i = ig ? igMotif(ig.cat, ig.what) : null;
+  if (i && (i === n || i === head)) { const alts = IG_ALT.filter((m) => m !== n && m !== head); i = alts[hash(ig.what) % alts.length]; }
+  return [n, i];
+}
+
+// every face of the week (all six subjects, Nobel and Ig) is handed out in
+// the same order on every run, so no two people share a face
+const igNames = (who) => who.replace(/\s*\(.*?\)\s*/g, " ").trim().split(/,\s*| och | & | and /).filter(Boolean);
+function weekFaces(year, prizes, igYear) {
+  const used = new Set(), faces = new Map();
+  for (const cat of CATS) {
+    const p = prizes?.find((q) => q.category === cat.key);
+    for (const l of (p?.laureates ?? []).slice(0, 3)) {
+      if (l.org) { faces.set(`n:${l.id ?? l.name}`, building(l.name)); continue; }
+      const b = yearOfDate(l.born);
+      faces.set(`n:${l.id ?? l.name}`, uniquePortrait(used, { seed: l.id ?? l.name, sex: sexOf(l.name, `${l.motivation} ${motivSv(year, l)}`), born: b, age: b ? year - b : null }));
+    }
+    const ig = igFor(cat, igYear);
+    if (ig) for (const nm of igNames(ig.who).slice(0, 2)) faces.set(`i:${ig.year}:${nm}`, uniquePortrait(used, { seed: nm, sex: sexOf(nm), fun: true }));
+  }
+  return faces;
+}
 
 function renderSubject(c, year, prizes, history, ci, igYear, week) {
   const cat = CATS[ci];
@@ -320,82 +369,75 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
   const p = prizes?.find((q) => q.category === cat.key);
   const ls = p?.laureates ?? [];
   const noEco = cat.key === "Economic Sciences" && year < 1969;
-  // the subject, once, across both sheets
-  const hy = TOPBAR + 8;
-  const hiw = icon(c, cat.key, M, hy + Math.round((48 - iconH(cat.key, 3)) / 2), 3);
+  const hy = TOPBAR + 10;
+  const hiw = icon(c, cat.key, M, hy + Math.round((44 - iconH(cat.key, 3)) / 2), 3);
   textN(c, 3, M + hiw + 16, hy, cat.name, { bold: true });
-  right(c, W - M, hy + 16, `Nobelpriset i ${cat.sv} ${year} och Ig Nobelpriset ${igYear}`);
-  const top = hy + 72, bottom = H - STRIP - 8;
-  const NW = 584, NX = M, IX = NX + NW + 16, IW = W - M - IX;
-  const h = history?.[cat.key];
+  const top = hy + 64, bottom = H - STRIP - 8;
+  const NW = 584, NX = M, IX = NX + NW + 16, IW = W - M - IX, P = 16;
+  const PIC_H = 156, rowY = top + 26;
 
-  // ---- the Nobel data sheet ----
-  const text = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
+  // what each prize is about
+  const raw = ls.map((l) => l.motivation).join(" ") + " " + (p?.topMotivation ?? "");
   const motives = [...new Set(ls.map((l) => unquote(motivSv(year, l))).filter(Boolean))];
   if (!motives.length && p?.topMotivation && !isEnglish(p.topMotivation)) motives.push(unquote(p.topMotivation));
-  const rows = [];
-  for (const l of ls.slice(0, 2)) {
-    const b = yearOfDate(l.born), d = yearOfDate(l.died);
-    rows.push([ls.length > 1 ? "Pristagare" : "Pristagare", l.fullName || l.name, true]);
-    if (b) rows.push(["Född", `${dateSv(l.born)}, ${l.bornPlace || "-"}${l.countryNow && !(l.bornPlace || "").includes(l.countryNow) ? ` (nu ${l.countryNow})` : ""}`]);
-    if (b) rows.push(["Ålder vid priset", `${year - b} år${d ? ` · levde ${d - b} år, till ${d}` : ""}`]);
-    if (l.affiliation) rows.push(["Institution", instSv(l.affiliation)]);
-  }
-  if (ls.length > 2) rows.push(["Fler", ls.slice(2).map((l) => l.name).join(", ")]);
-  if (ls.length) rows.push(["Andel", ls.map((l) => (l.portion === "1" ? "1/1" : l.portion || "-")).join(" + ")]);
-  if (p?.amount) rows.push(["Prissumma", `${fmtNum(p.amount)} kr${p.amountToday ? ` = ca ${kr(p.amountToday)} i dag (x${Math.round(p.amountToday / p.amount)})` : ""}`]);
-  if (p?.dateAwarded) rows.push(["Beslut", dateSv(p.dateAwarded)]);
-  if (h?.number) rows.push(["I ämnet", `pris nr ${h.number}, ${h.laureates} pristagare sedan ${h.first}${h.notAwarded ? `, ${h.notAwarded} år utan pris` : ""}`]);
-  const lives = ls.filter((l) => yearOfDate(l.born)).slice(0, 3);
-  const nob = {
-    label: `NOBELPRISET ${year}`, labelIcon: "medal", catKey: cat.key, catName: cat.name, note: p?.dateAwarded ? dateSv(p.dateAwarded) : "",
-    pic: noEco ? "chart" : motifFor(cat.key, text), rows, kw: 150,
-    textLabel: "KOMMITTÉNS MOTIVERING", text: motives.length ? `"${motives.join(" / ")}"` : "",
-    timelineH: lives.length ? 50 + lives.length * 18 : 0,
-    timeline: lives.length ? (cc, x, y, w) => {
-      const a0 = Math.floor(Math.min(...lives.map((l) => yearOfDate(l.born))) / 10) * 10;
-      const a1 = Math.ceil(Math.max(...lives.map((l) => yearOfDate(l.died) ?? year + 1), year) / 10) * 10;
-      const ly0 = y, X = (v) => Math.round(x + 150 + ((v - a0) / (a1 - a0)) * (w - 150));
-      lives.forEach((l, k) => {
-        const yy = ly0 + k * 18, b = yearOfDate(l.born), d = yearOfDate(l.died) ?? Math.max(year, 2026);
-        const parts = l.name.split(" "); let nm = l.name; for (let k = 1; textWidth(nm) > 140 && k < parts.length; k++) nm = parts.slice(k).join(" ");
-        textN(cc, 1, x, yy - 6, clip(nm, 140));
-        fill(cc, X(b), yy, X(d) - X(b), 3);
-        fill(cc, X(year) - 3, yy - 4, 7, 11); // the prize
-      });
-      axis(cc, x + 150, ly0 + lives.length * 18 - 4, w - 150, a0, a1, a1 - a0 > 60 ? 20 : 10);
-      fill(cc, x + w - 84, y - 30, 84, LINE_H + 2, 0); fill(cc, x + w - 74, y - 27, 7, 11); textN(cc, 1, x + w - 62, y - 29, "= priset");
-    } : null,
-    empty: noEco ? "Ekonomipriset fanns inte än. Det delas ut sedan 1969." : !ls.length ? "Inget pris delades ut detta år." : null,
-  };
-
-  // ---- the Ig Nobel data sheet: the same structure ----
   const ig = igFor(cat, igYear);
-  const igc = ig && CATS.find((k) => ig.cat.toLowerCase().startsWith(k.ig.toLowerCase()));
-  const yrs = Object.keys(IG).map(Number).sort((a, b) => a - b);
-  const yr = ig && IG[ig.year];
-  const igo = {
-    label: `IG NOBELPRISET ${ig?.year ?? igYear}`, labelIcon: "smile", dashed: true, catKey: igc?.key ?? cat.key, catName: (ig?.cat ?? cat.ig).toUpperCase(),
-    pic: ig ? igMotif(ig.cat, ig.what) : null, kw: 120,
-    rows: ig ? [["Vinnare", ig.who, true], ["Ceremoni", yr?.date ? dateSv(yr.date) : `hösten ${ig.year}`], ["Priser i år", `${yr?.prizes?.length ?? "-"} st`], ["Ig-år nr", `${yrs.indexOf(ig.year) + 1} av ${yrs.length}`], ["Mot Nobel", `${ig.year - year} år efter ${year}`]] : [],
-    textLabel: "VAD DE GJORDE", text: ig?.what ?? "",
-    timelineH: 62,
-    timeline: ig ? (cc, x, y, w) => {
-      const X = axis(cc, x, y + 18, w, yrs[0], yrs[yrs.length - 1], 10);
-      for (const v of yrs) fill(cc, X(v), y + 14, 1, 4);
-      fill(cc, X(ig.year) - 3, y + 10, 7, 11);
-      const t = `${ig.year}`; textN(cc, 1, Math.min(Math.max(X(ig.year) - textWidth(t, true) / 2, x), x + w - textWidth(t, true)), y - 6, t, { bold: true });
-    } : null,
-    empty: ig ? null : `Inget Ig Nobelpris i ${cat.sv} ännu.`,
-  };
+  const domN = domainFor(cat.key, `${motives.join(" ")} ${raw}`);
+  const domI = ig ? domainFor(null, ig.what, cat.key) : null;
+  const [motN, motI] = pickMotifs(cat.key, `${motives.join(" ")} ${raw}`, ig, noEco || !ls.length);
 
-  // the same text size in both sheets
-  const probe = createCanvas(W, H), sizes = [];
-  for (const [xx, ww, o] of [[NX, NW, nob], [IX, IW, igo]]) { prizeCard.textSize = 2; sheetCard(probe, xx, top, ww, bottom, o); if (!o.empty) sizes.push(prizeCard.textSize); }
-  const textMax = sizes.length ? Math.min(...sizes) : 2;
-  void textMax;
-  sheetCard(c, NX, top, NW, bottom, nob);
-  sheetCard(c, IX, top, IW, bottom, igo);
+  card(c, NX, top, NW, bottom - top);
+  label(c, NX + 16, top, `NOBELPRISET ${year}`, "medal");
+  card(c, IX, top, IW, bottom - top, true);
+  label(c, IX + 16, top, `IG NOBELPRISET ${ig?.year ?? igYear}`, "smile");
+
+  // the field of knowledge sits at the bottom of both cards, at the same height
+  const nw = NW - 2 * P, iw = IW - 2 * P;
+  const textY = rowY + PIC_H + 12;
+
+  // ---- Nobel ----
+  if (noEco || !ls.length) {
+    fitText(c, NX + P, rowY + 10, nw, 120, noEco ? "Ekonomipriset fanns inte än. Det delas ut sedan 1969." : "Inget pris delades ut detta år.", [3, 2]);
+    domainBlock(c, NX + P, bottom - 8 - domainH(domN, nw, 2).h, nw, "KUNSKAPSDOMÄN", domN, 2);
+  } else {
+    scene(c, NX + P, rowY, 216, PIC_H, motN, PATTERN[cat.key], `${year}${cat.key}`);
+    figCap(c, NX + P, rowY + PIC_H, 216, `Fig. 1 ${domN.title}`);
+    const px0 = NX + P + 232, pw = NX + NW - P - px0;
+    let yy = sec(c, px0, rowY - 4, pw, "PRISTAGARE · FIKTIVA PORTRÄTT");
+    const shown = ls.slice(0, 3), n = shown.length;
+    const faces = weekFaces(year, prizes, igYear), face = (l) => faces.get(`n:${l.id ?? l.name}`);
+    const ageOf = (l) => (yearOfDate(l.born) ? `${year - yearOfDate(l.born)} år` : "");
+    if (n === 1) {
+      const l = shown[0];
+      grid(c, px0, yy, face(l), 3);
+      const tx = px0 + 108, tw2 = pw - 108;
+      let ty = yy + lines(c, tx, yy, tw2, l.fullName || l.name, 3, true) + 6;
+      const b = yearOfDate(l.born);
+      if (b) { ty += lines(c, tx, ty, tw2, `Född ${b}${l.countryNow ? ` i ${l.countryNow}` : ""}`, 2); ty += lines(c, tx, ty, tw2, `${year - b} år när priset kom`, 1); }
+      if (l.affiliation && ty + LINE_H <= rowY + PIC_H + 16) lines(c, tx, ty + 4, tw2, instSv(l.affiliation), Math.max(1, Math.floor((rowY + PIC_H + 20 - ty) / LINE_H)));
+    } else {
+      const cw = Math.floor(pw / n);
+      shown.forEach((l, k) => {
+        const x = px0 + k * cw;
+        grid(c, x + Math.round((cw - 64) / 2), yy, face(l), 2);
+        const ty = yy + 86 + lines(c, x + 2, yy + 86, cw - 6, l.name, 2, true);
+        lines(c, x + 2, ty, cw - 6, n === 2 && l.countryNow ? `${ageOf(l)} · ${l.countryNow}` : ageOf(l), 1);
+      });
+      if (ls.length > 3) right(c, NX + NW - P, rowY + PIC_H - 14, `+ ${ls.length - 3} till`);
+    }
+    textAndDomain(c, NX + P, textY, nw, bottom - 8, "MOTIVERING", motives.length ? `"${motives.join(" / ")}"` : "", [3, 2, 1], "KUNSKAPSDOMÄN", domN);
+  }
+
+  // ---- Ig Nobel: the same structure ----
+  if (!ig) { fitText(c, IX + P, rowY + 10, iw, 200, `Inget Ig Nobelpris i ${cat.sv} ännu.`, [2, 1]); return; }
+  scene(c, IX + P, rowY, 156, PIC_H, motI, "confetti", `${ig.year}${ig.who}`);
+  figCap(c, IX + P, rowY + PIC_H, 156, `Fig. 2 ${domI.title}`);
+  const qx = IX + P + 168, qw = IX + IW - P - qx;
+  let qy = sec(c, qx, rowY - 4, qw, "VINNARE");
+  const names = igNames(ig.who), wf = weekFaces(year, prizes, igYear);
+  const two = names.length > 1;
+  names.slice(0, 2).forEach((nm, k) => grid(c, two ? qx + k * 68 : qx + Math.round((qw - 64) / 2), qy, wf.get(`i:${ig.year}:${nm}`), 2));
+  lines(c, qx, qy + 86, qw, ig.who, 4, true);
+  textAndDomain(c, IX + P, textY, iw, bottom - 8, "VAD DE GJORDE", ig.what, [2, 1], "ÄMNET BAKOM", domI);
 }
 
 // ---- Sunday: the year ----
