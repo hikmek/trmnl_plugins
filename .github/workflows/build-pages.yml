@@ -96,6 +96,21 @@ jobs:
           VASTTRAFIK_AUTH_KEY: ${{ secrets.VASTTRAFIK_AUTH_KEY }}
         run: node plugins/bus-grabo/fetch.mjs
 
+      # --- Plugin #24: bussen (Kommer bussen? 525 Mjörn -> Gråbo and on with
+      #     X3 to Göteborg, as a Chinese propaganda poster; same Västtrafik
+      #     secret as bus-grabo. Keeps the last published files on failure) ---
+      - name: Fetch bussen data
+        continue-on-error: true
+        env:
+          VASTTRAFIK_AUTH_KEY: ${{ secrets.VASTTRAFIK_AUTH_KEY }}
+        run: |
+          node plugins/bussen/fetch.mjs || {
+            mkdir -p public/bussen
+            for f in data.json bussen.png; do
+              curl -fsSL "https://hikmek.github.io/trmnl_plugins/bussen/$f" -o "public/bussen/$f" || true
+            done
+          }
+
       # --- Plugin #4: banksy (runs every cycle - no external network call,
       #     just picks a random pre-generated image from the committed
       #     gallery/) ---
@@ -281,7 +296,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema nobelig"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema nobelig bussen"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -320,6 +335,7 @@ jobs:
             <li><a href="flyghistorik/data.json">flyghistorik/data.json</a></li>
             <li><a href="flygschema/data.json">flygschema/data.json</a></li>
             <li><a href="nobelig/data.json">nobelig/data.json</a></li>
+            <li><a href="bussen/data.json">bussen/data.json</a></li>
           </ul>
           </body></html>
           EOF
