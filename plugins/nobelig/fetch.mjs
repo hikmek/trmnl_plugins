@@ -28,6 +28,7 @@ import { IG } from "../ignobel/data.mjs";
 import { MOTIV_SV } from "./motiv-sv.mjs";
 import { uniquePortrait, building, sexOf, hash, rng, PW, PH } from "./portrait.mjs";
 import { domainFor } from "./domains.mjs";
+import { IG_BORN, IG_LAND } from "./igages.mjs";
 import { loadFont, createCanvas, drawText, setPixel, textWidth as tw0, wrap as wrap0, toPng, LINE_H, hasGlyph } from "../weather-gb/pixeltext.mjs";
 // letters the pixel font lacks (è, ő, ...) fall back to the plain letter
 const safe = (t) => [...String(t)].map((ch) => (hasGlyph(ch) ? ch : ch.normalize("NFD").replace(/[\u0300-\u036f]/g, "") || "?")).join("");
@@ -112,13 +113,14 @@ function fill(c, x, y, w, h, v = 1) {
   for (let yy = Math.max(0, y); yy < Math.min(H, y + Math.round(h)); yy++) for (let xx = Math.max(0, x); xx < Math.min(W, x + Math.round(w)); xx++) setPixel(c, xx, yy, v);
 }
 function textN(c, n, x, y, text, { bold = false, v = 1 } = {}) {
-  text = safe(text);
+  text = safe(text); x = Math.round(x); y = Math.round(y);
   const w = textWidth(text, bold);
   if (n === 1) { drawText(c, x, y, text, { bold, v }); return w; }
   const tmp = createCanvas(w, LINE_H);
   drawText(tmp, 0, 0, text, { bold });
-  for (let yy = 0; yy < LINE_H; yy++) for (let xx = 0; xx < w; xx++) if (tmp.px[yy * w + xx]) fill(c, x + xx * n, y + yy * n, n, n, v);
-  return w * n;
+  if (Number.isInteger(n)) { for (let yy = 0; yy < LINE_H; yy++) for (let xx = 0; xx < w; xx++) if (tmp.px[yy * w + xx]) fill(c, x + xx * n, y + yy * n, n, n, v); }
+  else for (let ty = 0; ty < Math.round(LINE_H * n); ty++) for (let tx = 0; tx < Math.round(w * n); tx++) if (tmp.px[Math.floor(ty / n) * w + Math.floor(tx / n)]) setPixel(c, x + tx, y + ty, v);
+  return Math.round(w * n);
 }
 const widthN = (n, t, bold = false) => textWidth(t, bold) * n;
 const right = (c, xr, y, t, bold = false) => textN(c, 1, xr - textWidth(t, bold), y, t, { bold });
@@ -245,7 +247,7 @@ function factRow(c, x, y, w, items) {
 // text in the largest of the given sizes that fits the box
 function fitText(c, x, y, w, h, text, sizes = [3, 2, 1], bold = false) {
   for (const n of sizes) {
-    const lh = n === 1 ? LINE_H : 16 * n - 2;
+    const lh = n === 1 ? LINE_H : Math.round(16 * n) - 2;
     const lines = wrap(text, Math.floor((bold ? w * 0.86 : w) / n), 99);
     const fitsW = lines.every((t) => textWidth(t, bold) * n <= w);
     const last = n === sizes[sizes.length - 1];
@@ -306,12 +308,12 @@ function lines(c, x, y, w, t, max, bold = false) {
 }
 // the field of knowledge: its name big, what it is, and where it is today
 function domainH(d, w, n = 1) {
-  const tsz = textWidth(d.title, true) * 2 <= w ? 2 : 1, lh = n === 1 ? LINE_H : 16 * n - 2;
+  const tsz = textWidth(d.title, true) * 2 <= w ? 2 : 1, lh = n === 1 ? LINE_H : Math.round(16 * n) - 2;
   return { tsz, h: LINE_H + 8 + (tsz === 2 ? 30 : 20) + wrap(d.what, Math.floor(w / n), 99).length * lh + 6 + wrap(`I dag: ${d.today}`, w, 99).length * LINE_H };
 }
 function domainBlock(c, x, y, w, head, d, n = 1) {
   let yy = sec(c, x, y, w, head);
-  const { tsz } = domainH(d, w, n), lh = n === 1 ? LINE_H : 16 * n - 2;
+  const { tsz } = domainH(d, w, n), lh = n === 1 ? LINE_H : Math.round(16 * n) - 2;
   textN(c, tsz, x, yy, d.title, { bold: true }); yy += tsz === 2 ? 30 : 20;
   wrap(d.what, Math.floor(w / n), 99).forEach((t) => { textN(c, n, x, yy, t); yy += lh; });
   yy += 6;
@@ -322,13 +324,30 @@ function domainBlock(c, x, y, w, head, d, n = 1) {
 // the text and the field share the space below the picture: the text as big
 // as fits, the field right after it, its own text bigger when there is room
 function textAndDomain(c, x, y, w, bottom, head, text, sizes, dhead, d) {
-  const probe = createCanvas(W, H);
-  let ty = sec(c, x, y, w, head);
-  const used = text ? fitText(probe, x, ty, w, bottom - domainH(d, w).h - 14 - ty, text, sizes) : 0;
-  if (text) fitText(c, x, ty, w, used, text, [fitText.last]);
-  const dy = ty + used + 14, room = bottom - dy;
-  const n = domainH(d, w, 2).h <= room ? 2 : 1;
-  domainBlock(c, x, Math.max(dy, bottom - domainH(d, w, n).h), w, dhead, d, n);
+  const ty = sec(c, x, y, w, head), avail = bottom - ty;
+  const lh = (n) => (n === 1 ? LINE_H : Math.round(16 * n) - 2);
+  const textH = (n) => wrap(text, Math.floor(w / n), 99).length * lh(n);
+  const fitsW = (n) => wrap(text, Math.floor(w / n), 99).every((t) => textWidth(t) * n <= w);
+  // the pair of sizes (text, field) that fills the space best, bigger text first
+  let best = null;
+  const steps = (hi) => [3, 2.5, 2, 1.75, 1.5, 1.25, 1].filter((v) => v <= hi);
+  for (const ts of text ? steps(Math.max(...sizes)) : [1]) for (const dn of [2, 1.5, 1.25, 1]) {
+    if (text && !fitsW(ts)) continue;
+    const need = (text ? textH(ts) : 0) + 8 + domainH(d, w, dn).h;
+    if (need > avail) continue;
+    const score = need + ts * 4 + dn * 2;
+    if (!best || score > best.score) best = { ts, dn, score, need };
+  }
+  if (!best) { // nothing fits whole: the smallest text, cut, and the field below
+    const dh = domainH(d, w, 1).h, used = text ? fitText(c, x, ty, w, avail - dh - 14, text, [sizes[sizes.length - 1]]) : 0;
+    domainBlock(c, x, Math.max(ty + used + 14, bottom - dh), w, dhead, d, 1);
+    return;
+  }
+  let used = 0;
+  if (text) used = fitText(c, x, ty, w, textH(best.ts), text, [best.ts]);
+  // spread what is left: half above the field, so it sits close to the text
+  const gap = avail - best.need;
+  domainBlock(c, x, ty + used + 8 + Math.floor(gap / 2), w, dhead, d, best.dn);
 }
 
 // the pictures never repeat the subject's own icon in the heading, nor each other
@@ -396,8 +415,7 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
 
   // ---- Nobel ----
   if (noEco || !ls.length) {
-    fitText(c, NX + P, rowY + 10, nw, 120, noEco ? "Ekonomipriset fanns inte än. Det delas ut sedan 1969." : "Inget pris delades ut detta år.", [3, 2]);
-    domainBlock(c, NX + P, bottom - 8 - domainH(domN, nw, 2).h, nw, "KUNSKAPSDOMÄN", domN, 2);
+    textAndDomain(c, NX + P, rowY, nw, bottom - 5, "INGET PRIS", noEco ? `Ekonomipriset fanns inte ${year}. Riksbanken instiftade det 1968 och det delades ut första gången 1969.` : `Inget pris i ${cat.sv} delades ut ${year}.`, [3, 2, 1], "KUNSKAPSDOMÄN", domN);
   } else {
     scene(c, NX + P, rowY, 216, PIC_H, motN, PATTERN[cat.key], `${year}${cat.key}`);
     figCap(c, NX + P, rowY + PIC_H, 216, `Fig. 1 ${domN.title}`);
@@ -412,7 +430,7 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
       const tx = px0 + 108, tw2 = pw - 108;
       let ty = yy + lines(c, tx, yy, tw2, l.fullName || l.name, 3, true) + 6;
       const b = yearOfDate(l.born);
-      if (b) { ty += lines(c, tx, ty, tw2, `Född ${b}${l.countryNow ? ` i ${l.countryNow}` : ""}`, 2); ty += lines(c, tx, ty, tw2, `${year - b} år när priset kom`, 1); }
+      if (b) { ty += lines(c, tx, ty, tw2, `Född ${b}${l.countryNow ? ` i ${l.countryNow}` : ""}`, 2); ty += lines(c, tx, ty, tw2, `${year - b} år vid priset`, 1); }
       if (l.affiliation && ty + LINE_H <= rowY + PIC_H + 16) lines(c, tx, ty + 4, tw2, instSv(l.affiliation), Math.max(1, Math.floor((rowY + PIC_H + 20 - ty) / LINE_H)));
     } else {
       const cw = Math.floor(pw / n);
@@ -420,11 +438,13 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
         const x = px0 + k * cw;
         grid(c, x + Math.round((cw - 64) / 2), yy, face(l), 2);
         const ty = yy + 86 + lines(c, x + 2, yy + 86, cw - 6, l.name, 2, true);
-        lines(c, x + 2, ty, cw - 6, n === 2 && l.countryNow ? `${ageOf(l)} · ${l.countryNow}` : ageOf(l), 1);
+        const at = ageOf(l) ? `${ageOf(l)} vid priset` : "";
+        const ay = ty + (at ? lines(c, x + 2, ty, cw - 6, at, 2) : 0);
+        if (n === 2 && l.countryNow) lines(c, x + 2, ay, cw - 6, l.countryNow, 1);
       });
       if (ls.length > 3) right(c, NX + NW - P, rowY + PIC_H - 14, `+ ${ls.length - 3} till`);
     }
-    textAndDomain(c, NX + P, textY, nw, bottom - 8, "MOTIVERING", motives.length ? `"${motives.join(" / ")}"` : "", [3, 2, 1], "KUNSKAPSDOMÄN", domN);
+    textAndDomain(c, NX + P, textY, nw, bottom - 5, "MOTIVERING", motives.length ? `"${motives.join(" / ")}"` : "", [3, 2, 1], "KUNSKAPSDOMÄN", domN);
   }
 
   // ---- Ig Nobel: the same structure ----
@@ -432,12 +452,21 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
   scene(c, IX + P, rowY, 156, PIC_H, motI, "confetti", `${ig.year}${ig.who}`);
   figCap(c, IX + P, rowY + PIC_H, 156, `Fig. 2 ${domI.title}`);
   const qx = IX + P + 168, qw = IX + IW - P - qx;
-  let qy = sec(c, qx, rowY - 4, qw, "VINNARE");
   const names = igNames(ig.who), wf = weekFaces(year, prizes, igYear);
   const two = names.length > 1;
+  // the same heading as the Nobel card, over two lines in the narrow column
+  let qy = sec(c, qx, rowY - 4, qw, "VINNARE ·");
+  const fik = two ? "FIKTIVA PORTRÄTT" : "FIKTIVT PORTRÄTT";
+  textN(c, 1, qx, qy - 6, fik, { bold: textWidth(fik, true) <= qw }); qy += 16;
   names.slice(0, 2).forEach((nm, k) => grid(c, two ? qx + k * 68 : qx + Math.round((qw - 64) / 2), qy, wf.get(`i:${ig.year}:${nm}`), 2));
-  lines(c, qx, qy + 86, qw, ig.who, 4, true);
-  textAndDomain(c, IX + P, textY, iw, bottom - 8, "VAD DE GJORDE", ig.what, [2, 1], "ÄMNET BAKOM", domI);
+  const ages = names.map((nm) => { const b = IG_BORN[nm.replace(/ m\.fl\.$/, "")] ?? IG_BORN[nm]; const a = b ? ig.year - b : null; return a > 15 && a < 100 ? a : null; });
+  const ageTxt = ages.some((a) => a) ? (names.length === 1 ? `${ages[0]} år vid priset` : ages.map((a) => (a ? `${a} år` : "?")).slice(0, 2).join(" och ") + " vid priset") : "";
+  const lands = [...new Set(names.map((nm) => IG_LAND[nm.replace(/ m\.fl\.$/, "")] ?? IG_LAND[nm]).filter(Boolean))].slice(0, 2).join(", ");
+  const nl = lines(c, qx, qy + 86, qw, ig.who, ageTxt || lands ? 2 : 4, true);
+  let ay = qy + 88 + nl;
+  if (ageTxt) ay += lines(c, qx, ay, qw, ageTxt, 2);
+  if (lands) ay += lines(c, qx, ay, qw, lands, 2);
+  textAndDomain(c, IX + P, Math.max(textY, ay + 8), iw, bottom - 5, "VAD DE GJORDE", ig.what, [3, 2, 1], "ÄMNET BAKOM", domI);
 }
 
 // ---- Sunday: the year ----
