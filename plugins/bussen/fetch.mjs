@@ -1,4 +1,4 @@
-// bussen: "Kommer bussen?" - the next buses from Mjörn to Gråbo busstation
+// bussen: "Kommer buss?" - the next buses from Mjörn to Gråbo busstation
 // (line 525) and on from Gråbo towards Göteborg (X3), drawn as a poster in
 // the style of a Chinese propaganda poster: sunburst rays, a heroic bus,
 // banners, stars and a slogan. Our own slogans; no real political symbols.
@@ -202,6 +202,7 @@ function ribbon(c, x, y, w, h, t, n = 2) {
   }
   fill(c, x, y, w, h);
   fill(c, x + 4, y + 4, w - 8, 2, 0); fill(c, x + 4, y + h - 6, w - 8, 2, 0);
+  while (n > 1 && tw(n, t, true) > w - 24) n -= 0.25; // long slogans get smaller letters, never cut
   center(c, n, x + w / 2, y + Math.round((h - 16 * n) / 2), t, { bold: true, v: 0 });
 }
 // a little cloud scroll (xiangyun), the classic Chinese ornament
@@ -344,7 +345,34 @@ function wxIcon(c, x, y, sym) {
   if (/thunder/.test(s2)) poly(c, [[x + 22, y + 18], [x + 16, y + 30], [x + 21, y + 30], [x + 17, y + 38], [x + 27, y + 26], [x + 22, y + 26], [x + 25, y + 18]], () => 1);
 }
 
-const SLOGANS = ["PUNKTLIGHET ÄR EN DYGD!", "ALLA MAN TILL HÅLLPLATSEN!", "FRAMÅT MOT GÖTEBORG!", "BUSSEN VÄNTAR PÅ INGEN!", "BLIPPA KORTET, KAMRAT!", "KOLLEKTIVT ÄR EFFEKTIVT!", "MED 525 MOT EN LJUSARE MORGON!"];
+// 100 slogans of our own; a new one every update, all 100 before a repeat
+const SLOGANS = [
+  "PUNKTLIGHET ÄR EN DYGD!", "ALLA MAN TILL HÅLLPLATSEN!", "FRAMÅT MOT GÖTEBORG!", "BUSSEN VÄNTAR PÅ INGEN!", "STÅ INTE I DÖRREN, KAMRAT!",
+  "KOLLEKTIVT ÄR EFFEKTIVT!", "MED 525 MOT EN LJUSARE MORGON!", "TRYCK PÅ STOPPKNAPPEN I TID!", "GE PLATS ÅT DEN SOM BEHÖVER!", "HÅLLPLATSEN ÄR VÅR MÖTESPLATS!",
+  "TIDTABELLEN LEDER VÄGEN!", "EN BUSS, ETT MÅL, EN RIKTNING!", "MJÖRN OCH GRÅBO I SAMVERKAN!", "LÄNGE LEVE BAKRE DÖRREN!", "SPRING INTE - NÄSTA KOMMER!",
+  "FRUKOST FÖRE BUSSEN, KAMRAT!", "VÄLKOMMEN OMBORD, KAMRAT!", "HÄLSA PÅ CHAUFFÖREN!", "FÖNSTERPLATS ÅT DE FLITIGA!", "BUSSEN ÄR FOLKETS LIMOUSIN!",
+  "FRAMÅT, ALDRIG BAKÅT!", "VÄXLA TILL X3 MED GLÄDJE!", "GRÅS GÅR DIREKT - SOM PILEN!", "GÖTEBORG KALLAR!", "GRÅBO BUSSTATION - VÅR STOLTHET!",
+  "KÖA I ORDNING, KAMRATER!", "EN BLIPP FÖR FRAMTIDEN!", "LADDA KORTET - LADDA MODET!", "HÅLL I DIG I KURVAN!", "RYGGSÄCKEN AV, KAMRAT!",
+  "DÄMPA RÖSTEN, HÖJ MORALEN!", "HÖRLURAR ÄR EN RÄTTIGHET!", "VI ÅKER TILLSAMMANS!", "SOL ELLER SNÖ - BUSSEN GÅR!", "REGN STOPPAR INTE 525!",
+  "VÄNTA BAKOM DEN GULA LINJEN!", "LÅT DEM STIGA AV FÖRST!", "MÖRKER? BUSSEN HAR STRÅLKASTARE!", "VAR I TID - VAR EN FÖREBILD!", "ÄNNU EN DAG, ÄNNU EN AVGÅNG!",
+  "KAFFE I MUGG - INTE PÅ GOLVET!", "SÄTET ÄR TILL FÖR RUMPAN!", "FÖTTERNA PÅ GOLVET, KAMRAT!", "TACKA CHAUFFÖREN VID AVSTIGNING!", "EN HELT VANLIG HJÄLTEDAG!",
+  "BUSSEN BÄR FOLKET FRAMÅT!", "VARJE HÅLLPLATS ÄR EN SEGER!", "LÅNG RESA? KORT KÖ!", "MORGONPIGG MOT MÅLET!", "RESAN ÄR OCKSÅ MÅLET!",
+  "SVINGELN VÄNTAR PÅ OSS!", "POLHEMSPLATSEN, HÄR KOMMER VI!", "MJÖRN SOVER ALDRIG!", "LÄRA, ARBETA, ÅKA BUSS!", "FAMILJEN ÅKER KOLLEKTIVT!",
+  "HÅLL KORTET REDO!", "ÖVA FÖRE PROVET - PÅ BUSSEN!", "LÄS EN BOK MOT GÖTEBORG!", "DAGDRÖMMA ÄR TILLÅTET!", "RÄKNA KOR FRÅN FÖNSTRET!",
+  "TIO MINUTER - TUSEN TANKAR!", "GOD MORGON, BUSSKAMRATER!", "GOD KVÄLL, HEMÅT MED FLIT!", "SNABBARE ÄN EN SNIGEL!", "MER BUSS, MINDRE BILKÖ!",
+  "MILJÖN TACKAR DIG, KAMRAT!", "EN BUSS FULL AV FRAMTID!", "VI SJUNGER INTE - VI ÅKER!", "NÄSTA HÅLLPLATS: FRAMGÅNG!", "STIG PÅ - VÄX UPP!",
+  "TIDEN ÄR DIN - BUSSEN ÄR VÅR!", "VÄNLIGHET KOSTAR INGET!", "DELA ARMSTÖDET, DELA GLÄDJEN!", "PLATS FÖR BARNVAGNEN!", "CYKELN HEMMA, BUSSEN UTE!",
+  "VÄDRET ÄR INGEN URSÄKT!", "FROST PÅ RUTAN, VÄRME I HJÄRTAT!", "VI KOMMER FRAM TILL SLUT!", "TÅLAMOD ÄR EN BUSSDYGD!", "FÖRSENAD? HÅLL HUMÖRET UPPE!",
+  "HÅLLPLATSEN SOM ETT HEM!", "525 - SIFFRAN FÖR FRAMSTEG!", "X3 - EXPRESSEN MOT FRAMTIDEN!", "BLIPPA, LE, SÄTT DIG!", "UPPÅT OCH FRAMÅT I LIVET!",
+  "STOLTA PENDLARE SEDAN LÄNGE!", "EN RESA I TAGET, KAMRAT!", "KLOCKAN TICKAR - BUSSEN TICKAR!", "MÅNDAG? BUSSEN ÄR REDO!", "FREDAG! BUSSEN HEM!",
+  "SNÖSKOTTA FÖR HÅLLPLATSEN!", "VINKA TILL BUSSEN - DEN SER DIG!", "GLÖM INTE MÖSSAN PÅ SÄTET!", "TA MED PARAPLYET HEM IGEN!", "HITTEGODS ÄR OCKSÅ FOLKETS!",
+  "BUSSENS MOTOR - VÅRT HJÄRTA!", "ALLA HJUL RULLAR FÖR OSS!", "VI ÄR MÅNGA - VI ÄR I TID!", "FRÅN LILLA GRÅBO TILL STORA STAN!", "KOMMER BUSS? JA, KAMRAT!",
+];
+const sloganOf = (nowMs) => { // a fixed shuffled order, stepped once per 5-minute update
+  const k = Math.floor(nowMs / 300000), n = SLOGANS.length, round = Math.floor(k / n);
+  const order = SLOGANS.map((_, i) => i).sort((a, b) => hashS(`${round}:${a}`) - hashS(`${round}:${b}`));
+  return SLOGANS[order[k % n]];
+};
 
 // ---------------------------------------------------------------------------
 
@@ -357,9 +385,10 @@ function render(c, { m, x3 }, nowMs, wx = []) {
   // title band
   fill(c, 0, 0, W, 96);
   fill(c, 0, 100, W, 4);
-  const title = "KOMMER BUSSEN?";
-  center(c, 5, W / 2, 8, title, { bold: true, v: 0 });
-  const half = tw(5, title, true) / 2;
+  const title = "KOMMER BUSS?";
+  center(c, 4, W / 2, 6, title, { bold: true, v: 0 });
+  center(c, 1.5, W / 2, 70, "BLIPPA KORTET, KAMRAT!", { bold: true, v: 0 });
+  const half = tw(4, title, true) / 2;
   for (const s of [-1, 1]) { star(c, W / 2 + s * (half + 56), 48, 32, 0); star(c, W / 2 + s * (half + 56), 48, 14, 1); star(c, W / 2 + s * (half + 112), 48, 18, 0); }
 
   const next = m[0], soon = next && next.min <= 120;
@@ -395,7 +424,7 @@ function render(c, { m, x3 }, nowMs, wx = []) {
     center(c, 1, x, ly - 30, name, { bold: true });
     center(c, 1, x, ly + 14, t, { bold: true });
   }
-  ribbon(c, 60, 616, 440, 40, SLOGANS[Math.floor(nowMs / 600000) % SLOGANS.length], 2);
+  ribbon(c, 60, 616, 440, 40, sloganOf(nowMs), 2);
 
   // ---- departures this hour and next hour ----
   const PX = 560, PW = W - 24 - PX;
