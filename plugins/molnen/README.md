@@ -1,14 +1,17 @@
 # molnen - Molnen över Gråbo
 
-Hur molnen rör sig över Gråbo och förbi vårt hus, som en skärm ur ett gammalt
-8-bitarsspel (egen NES-inspirerad stil: knubbiga pixelmoln med kontur, tegel,
-blockbokstäver - inga figurer eller grafik från något spel).
+Hur molnen rör sig över Gråbo och förbi vårt hus, i samma stil som
+Dödsrikets väder: art deco, film noir och Day of the Dead i pixlar - svart
+band med solfjäder och egna deco-bokstäver, deco-ramar, små dödskallar,
+svarta deco-rutor och tunga moln med randig skuggning. Allt är egen grafik
+(inga figurer, loggor eller bilder från något spel). Rapporten slutar med en
+noir-replik ur Dödsrikets egna repliker (`../dodsriket/lines.mjs`).
 
 - Stora kartan: ca 60 x 60 km runt Gråbo i 135 x 135 rutor (4 x 4 px), sjöar,
   stora vägar och järnväg från OpenStreetMap (`basemap.mjs`), och molnen just
-  nu från satelliten. Tjocka/höga moln (kalla toppar i IR) är helvita, tunna
-  låter kartan synas igenom som prickar.
-- Banan: prickar längs molnens rörelse genom huset, en större prick var
+  nu från satelliten. Tjocka/höga moln (kalla toppar i IR) har täta ränder, tunna
+  låter kartan synas igenom.
+- Banan: streck längs molnens rörelse genom huset, en romb var
   10:e minut från -60 till +60 min, och en pil åt det håll de drar. ETA:
   när nästa moln (eller nästa glugg) når huset, med en flagga på banan där
   den kanten är nu.

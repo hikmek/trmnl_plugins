@@ -39,6 +39,7 @@ import sharp from "sharp";
 import { loadFont, createCanvas, drawText, setPixel, textWidth, wrap, toPng, LINE_H } from "../weather-gb/pixeltext.mjs";
 import { G, BBOX, PLACES, decodeBase } from "./basemap.mjs";
 import { shouldSkipFetch } from "../../lib/throttle.mjs";
+import { LINES } from "../dodsriket/lines.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "..", "public", "molnen");
@@ -184,6 +185,62 @@ function puff(c, x, y, s, v) {
   for (const [cx, cy, r] of pts) for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) if (xx * xx + yy * yy <= r * r) fill(c, x + (cx + xx) * s, y + (cy + yy) * s, s, s, v);
 }
 
+// ---------------------------------------------------------------------------
+// Dödsriket style: art deco, film noir and the Day of the Dead (our own
+// letters, frames and lines - the same look as the dodsriket plugin)
+
+const DECO = {
+  D: ["####.", "#..#.", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#..#.", "####."],
+  O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  S: [".####", "#....", "#....", ".###.", "....#", "....#", "....#", "....#", "....#", "####."],
+  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#..#.", "#...#", "#...#", "#...#"],
+  I: ["#", "#", "#", "#", "#", "#", "#", "#", "#", "#"],
+  K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#..#.", "#...#", "#...#", "#...#"],
+  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#....", "#....", "#....", "#####"],
+  T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+  V: ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", ".#.#.", ".#.#.", "..#..", "..#.."],
+  A: ["..#..", ".#.#.", "#...#", "#####", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#"],
+  M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#"],
+  L: ["#....", "#....", "#....", "#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+  N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#", "#...#", "#...#", "#...#"],
+  G: [".####", "#....", "#....", "#....", "#.###", "#...#", "#...#", "#...#", "#...#", ".###."],
+  B: ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+};
+DECO["Ö"] = DECO.O; DECO["Ä"] = DECO.A; DECO["Å"] = DECO.A;
+const decoWidth = (s) => [...s].reduce((w, ch) => w + (ch === " " ? 4 : DECO[ch][0].length + 1), -1);
+function decoTitle(c, n, s, x, y, v) {
+  for (const ch of s) {
+    if (ch === " ") { x += 4 * n; continue; }
+    const g = DECO[ch];
+    const dot = (gx, gy) => fill(c, x + gx * n, y + gy * n, n, n, v);
+    g.forEach((row, gy) => [...row].forEach((p, gx) => p === "#" && dot(gx, gy)));
+    if (ch === "Ö" || ch === "Ä") { dot(1, -2); dot(3, -2); }
+    if (ch === "Å") { dot(2, -3); dot(1, -2); dot(3, -2); dot(2, -1); }
+    x += (g[0].length + 1) * n;
+  }
+}
+// a black deco tile with stepped corners and a thin inner line
+function decoTile(c, x, y, w, h) {
+  fill(c, x + 6, y, w - 12, h); fill(c, x, y + 6, w, h - 12); fill(c, x + 3, y + 3, w - 6, h - 6);
+  for (let xx = x + 8; xx < x + w - 8; xx++) { setPixel(c, xx, y + 4, 0); setPixel(c, xx, y + h - 5, 0); }
+  for (let yy = y + 8; yy < y + h - 8; yy++) { setPixel(c, x + 4, yy, 0); setPixel(c, x + w - 5, yy, 0); }
+}
+// a deco frame round a picture: thick, stepped corners, a thin line inside
+function decoFrame(c, x, y, w, h) {
+  fill(c, x, y + 6, 5, h - 12); fill(c, x + w - 5, y + 6, 5, h - 12); fill(c, x + 6, y, w - 12, 5); fill(c, x + 6, y + h - 5, w - 12, 5);
+  for (const [cx, cy] of [[x, y], [x + w - 8, y], [x, y + h - 8], [x + w - 8, y + h - 8]]) fill(c, cx + 2, cy + 2, 4, 4);
+  for (let xx = x + 8; xx < x + w - 8; xx += 2) { setPixel(c, xx, y + 7, 1); setPixel(c, xx, y + h - 8, 1); }
+  for (let yy = y + 8; yy < y + h - 8; yy += 2) { setPixel(c, x + 7, yy, 1); setPixel(c, x + w - 8, yy, 1); }
+}
+// little skulls, each a bit different, for the corners
+const SKULLS = [
+  ["...........", "...#####...", "..#######..", ".##.###.##.", ".##.###.##.", ".####.####.", "..#######..", "...#.#.#...", "...#####..."],
+  ["....###....", "...#.#.#...", "...#####...", "..#######..", ".##.###.##.", ".####.####.", "..#######..", "...#.#.#...", "...#####..."],
+  ["###########", "...#####...", "..#######..", ".##.###.##.", ".##.###.##.", ".####.####.", "..#######..", "...#.#.#...", "...#####..."],
+  ["...#####...", ".#########.", "..#######..", ".##.###.##.", ".##.###.##.", ".####.####.", "..#######..", "...#...#...", "...#####..."],
+];
+function skull(c, x, y, k, s = 2, v = 1) { SKULLS[k % SKULLS.length].forEach((row, j) => [...row].forEach((ch, i) => ch === "#" && fill(c, x + i * s, y + j * s, s, s, v))); }
+
 // the map: land white, lakes with little waves, roads solid, railways dashed
 function drawBase(c, ox, oy, base, n, cell) {
   const f = G / n;
@@ -232,8 +289,10 @@ function drawClouds(c, ox, oy, n, cell, cover, thick, limit = 0.5) {
     for (let b = -2; b <= 2 && !edge; b++) for (let a = -2; a <= 2; a++) { if (Math.abs(a) + Math.abs(b) > 2) continue; const X = x + a, Y = y + b; if (X < 0 || Y < 0 || X >= PW || Y >= PW || !mask[Y * PW + X]) { edge = true; break; } }
     const sx = ox + x, sy = oy + y;
     if (edge) { setPixel(c, sx, sy, 1); continue; }
-    if (dense[y * PW + x]) setPixel(c, sx, sy, (x + 2 * y) % 8 === 0 ? 1 : 0); // thick: white with a light hatch
-    else if (!((x % 2 === 0) && (y % 2 === 0) && getPx(c, sx, sy))) setPixel(c, sx, sy, 0); // thin: the map shows through as dots
+    // heavy noir clouds with striped shading: thick ones solid stripes, thin ones let the map through
+    if (dense[y * PW + x]) setPixel(c, sx, sy, sy % 3 === 0 ? 1 : 0);
+    else if (sy % 4 === 0) setPixel(c, sx, sy, (sx >> 1) % 2 ? 1 : 0);
+    else if (!((x % 2 === 0) && (y % 2 === 0) && getPx(c, sx, sy))) setPixel(c, sx, sy, 0);
   }
 }
 // a cloud map at n x n cells (from a fine grid at m x m) - for the small maps
@@ -323,93 +382,105 @@ async function main() {
   await loadFont();
   const c = createCanvas(W, H), base = decodeBase();
   fill(c, 0, 0, W, H, 0);
-  // title band with block letters and little clouds, bricks under it
-  fill(c, 0, 0, W, 60);
-  const title = "MOLNEN ÖVER GRÅBO";
-  center(c, 3, W / 2, 6, title, { bold: true, v: 0 });
-  const tW = tw(3, title, true);
-  puff(c, W / 2 - tW / 2 - 90, 16, 4, 0); puff(c, W / 2 + tW / 2 + 40, 12, 4, 0); puff(c, 20, 24, 3, 0); puff(c, W - 60, 28, 3, 0);
-  bricks(c, 0, 60, W, 16);
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" }).format(nowMs);
 
-  // ---- the big map ----
-  const MX = 16, MY = 88, MS = G * CELL;
+  // ---- the deco band: black, a sunburst, the title in deco letters ----
+  const BAND = 108;
+  fill(c, 0, 0, W, BAND);
+  for (let y = 0; y < BAND; y++) for (let x = 0; x < W; x++) {
+    const a = Math.atan2(y - (BAND + 40), x - W / 2);
+    if (Math.floor(((a + Math.PI) / Math.PI) * 36) % 2 === 0 && (x >> 1) % 2 === 0 && (y >> 1) % 2 === 0) setPixel(c, x, y, 0);
+  }
+  const title = "MOLNEN ÖVER GRÅBO", n = 5, tW = decoWidth(title) * n, tX = Math.round((W - tW) / 2), tY = 22;
+  fill(c, tX - 14, tY - 18, tW + 28, 10 * n + 26, 1);
+  decoTitle(c, n, title, tX, tY, 0);
+  for (const x of [tX - 10, tX + tW + 6]) for (let y = tY; y < tY + 10 * n; y += 6) fill(c, x, y, 4, 3, 0);
+  skull(c, tX - 54, tY + 8, 0, 3, 0); skull(c, tX + tW + 22, tY + 8, 2, 3, 0);
+  fill(c, 0, BAND - 6, W, 2, 0);
+  const sub = `Molnrapport från andra sidan - Lilla Gråboli, ${today}`, subW = tw(1, sub);
+  fill(c, Math.round(W / 2 - subW / 2) - 10, BAND - 28, subW + 20, 22, 1);
+  center(c, 1, W / 2, BAND - 25, sub, { v: 0 });
+
+  // ---- the big map in a deco frame ----
+  const MX = 18, MY = BAND + 14, MS = G * CELL;
   drawBase(c, MX, MY, base, G, CELL);
   drawClouds(c, MX, MY, G, CELL, clmNow, thickOf(irNow, clmNow));
-  // the trajectory through the house: -60 to +60 minutes after now, a dot every 10 min
   const px = (cx) => MX + cx * CELL, py = (cy) => MY + cy * CELL;
+  const inside = (x, y, m) => x > MX + m && y > MY + m && x < MX + MS - m && y < MY + MS - m;
   if (dir) {
-    const vcx = vx / KM_PER_CELL, vcy = vy / KM_PER_CELL; // cells a minute
+    // the trajectory through the house: diamonds every 10 min, a dashed line between
+    const vcx = vx / KM_PER_CELL, vcy = vy / KM_PER_CELL;
+    const diamond = (x, y, r, v) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (Math.abs(a) + Math.abs(b) <= r) setPixel(c, Math.round(x + a), Math.round(y + b), v); };
     for (let t = -60; t <= 60; t += 1) {
       const x = px(hcx + vcx * t), y = py(hcy + vcy * t);
-      if (x < MX + 2 || y < MY + 2 || x > MX + MS - 4 || y > MY + MS - 4) continue;
-      if (t % 10 === 0) { fill(c, x - 4, y - 4, 9, 9, 0); fill(c, x - 3, y - 3, 7, 7, 1); fill(c, x - 1, y - 1, 3, 3, t < 0 ? 0 : 1); }
-      else if (Math.abs(t) % 2 === 0) { fill(c, x - 2, y - 2, 5, 5, 0); fill(c, x - 1, y - 1, 3, 3, 1); }
+      if (!inside(x, y, 6)) continue;
+      if (t % 10 === 0) { diamond(x, y, 7, 0); diamond(x, y, 5, 1); if (t < 0) diamond(x, y, 2, 0); }
+      else if (Math.floor((t + 60) / 2) % 2 === 0) { fill(c, x - 2, y - 2, 5, 5, 0); fill(c, x - 1, y - 1, 3, 3, 1); }
     }
-    // an arrow at the downwind end, inside the map
-    let te = 60; while (te > 5) { const x = px(hcx + vcx * te), y = py(hcy + vcy * te); if (x > MX + 14 && y > MY + 14 && x < MX + MS - 14 && y < MY + MS - 14) break; te -= 2; }
-    arrowHead(c, px(hcx + vcx * te), py(hcy + vcy * te), vcx, vcy, 11);
-    // where the next change starts out now: the ETA flag on the line, upwind
+    let te = 60; while (te > 5 && !inside(px(hcx + vcx * te), py(hcy + vcy * te), 16)) te -= 2;
+    arrowHead(c, px(hcx + vcx * te), py(hcy + vcy * te), vcx, vcy, 12);
     if (eta) {
-      const t = -eta.min, x = px(hcx + vcx * t), y = py(hcy + vcy * t);
-      if (x > MX + 10 && y > MY + 30 && x < MX + MS - 10 && y < MY + MS - 10) {
-        fill(c, x - 1, y - 26, 3, 26); // the pole
-        const f = `${eta.min} MIN`, fw = tw(1, f, true) + 8;
-        fill(c, x + 2, y - 26, fw, 18); text(c, 1, x + 6, y - 25, f, { bold: true, v: 0 });
+      const x = px(hcx - vcx * eta.min), y = py(hcy - vcy * eta.min);
+      if (inside(x, y, 30)) {
+        fill(c, x - 1, y - 28, 3, 28);
+        const f = `${eta.min} MIN`, fw = tw(1, f, true) + 12;
+        decoTile(c, x + 2, y - 32, fw, 26); text(c, 1, x + 8, y - 27, f, { bold: true, v: 0 });
       }
     }
   }
-  // names
   for (const [name, x, y, kind] of PLACES) {
     const X = px(x), Y = py(y), t = kind === "village" ? name : name.toUpperCase(), bold = kind !== "village";
     fill(c, X - 2, Y - 2, 5, 5, 1);
-    const near = Math.hypot(x - hcx, y - hcy) < 9; // keep the names clear of the house
+    const near = Math.hypot(x - hcx, y - hcy) < 9;
     label(c, near ? X - tw(1, t, bold) - 10 : X + 6, Y - 8, t, bold);
   }
   home(c, Math.round(px(hcx)), Math.round(py(hcy)), true);
-  frame(c, MX - 3, MY - 3, MS + 6, MS + 6, 3);
-  // scale bar and the time of the picture
+  decoFrame(c, MX - 10, MY - 10, MS + 20, MS + 20);
+  skull(c, MX + MS - 40, MY + MS - 34, 1, 2, 1);
   fill(c, MX + 8, MY + MS - 14, Math.round(10 / KM_PER_CELL) * CELL, 4); label(c, MX + 12 + Math.round(10 / KM_PER_CELL) * CELL, MY + MS - 22, "10 km");
-  label(c, MX + 10, MY + 8, `SATELLIT KL ${hm(tIR)}`, true);
-  // legend under the map
-  const ly = MY + MS + 10;
-  text(c, 1, MX, ly, "Moln ur satelliten. Prickar: molnens bana genom huset, var 10:e min. Ring: hemma, ungefär (500 m).");
+  label(c, MX + 8, MY + 6, `SATELLIT KL ${hm(tIR)}`, true);
 
-  // ---- right: the last hour and the next three hours ----
-  const RX = 584, n = 30, cell = 4, SW = n * cell, GAP = (W - 16 - RX - 3 * SW) / 2;
-  const small = (k, y, cover, thick, cap, limit) => {
-    const x = RX + k * (SW + GAP);
-    drawBase(c, x, y, base, n, cell);
-    drawClouds(c, x, y, n, cell, cover, thick, limit);
+  // ---- right: black deco tiles ----
+  const RX = 582, RW = W - 10 - RX, mn = 30, mc = 4, SW = mn * mc, GAP = Math.floor((RW - 24 - 3 * SW) / 2);
+  const small = (x, y, cover, thick, cap, limit) => {
+    fill(c, x - 2, y - 2, SW + 4, SW + 4, 0);
+    drawBase(c, x, y, base, mn, mc);
+    drawClouds(c, x, y, mn, mc, cover, thick, limit);
     home(c, Math.round(x + (hcx / G) * SW), Math.round(y + (hcy / G) * SW), false);
-    frame(c, x - 2, y - 2, SW + 4, SW + 4, 2);
-    center(c, 1, x + SW / 2, y + SW + 6, cap, { bold: true });
+    center(c, 1, x + SW / 2, y + SW + 5, cap, { bold: true, v: 0 });
   };
-  let y = MY - 4;
-  text(c, 2, RX, y, "SENASTE TIMMEN", { bold: true }); y += 40;
-  [[clm60, ir60, `KL ${hm(tIR - 3600000)}`], [clm30, ir30, `KL ${hm(tIR - 1800000)}`], [clmNow, irNow, `KL ${hm(tIR)}`]].forEach(([cl, ir, cap], k) => small(k, y, resample(cl, G, n), resample(thickOf(ir, cl), G, n), cap, 0.5));
-  y += SW + 34;
-  text(c, 2, RX, y, "PROGNOS", { bold: true }); y += 40;
-  if (fc.length) fc.forEach((f, k) => small(k, y, bilinear(f.grid, f.N, n), null, `KL ${hh(f.time)}`, 0.6));
-  else text(c, 1, RX, y + 50, "Ingen prognos just nu.");
-  y += SW + 34;
+  const tile = (y, h, head, maps) => {
+    decoTile(c, RX, y, RW, h);
+    const hw = tw(1, head, true);
+    text(c, 1, RX + 12, y + 9, head, { bold: true, v: 0 });
+    for (let x = RX + 20 + hw; x < RX + RW - 12; x += 4) fill(c, x, y + 16, 2, 2, 0);
+    maps.forEach((m, k) => small(RX + 12 + k * (SW + GAP), y + 32, ...m));
+  };
+  let y = MY - 10;
+  tile(y, 176, "SENASTE TIMMEN", [[clm60, ir60, `kl ${hm(tIR - 3600000)}`], [clm30, ir30, `kl ${hm(tIR - 1800000)}`], [clmNow, irNow, `kl ${hm(tIR)}`]].map(([cl, ir, cap]) => [resample(cl, G, mn), resample(thickOf(ir, cl), G, mn), cap, 0.5]));
+  y += 184;
+  if (fc.length) tile(y, 176, "PROGNOS", fc.map((f) => [bilinear(f.grid, f.N, mn), null, `kl ${hh(f.time)}`, 0.6]));
+  else { decoTile(c, RX, y, RW, 176); text(c, 1, RX + 12, y + 9, "PROGNOS - ingen just nu", { bold: true, v: 0 }); }
+  y += 184;
 
-  // ---- what it means at the house ----
-  const BX = RX - 4, BW = W - 12 - RX, BH = MY + MS + 3 - y;
-  box(c, BX, y, BW, BH, 3);
-  const IW = BW - 24;
-  let ty = y + 10;
-  const big = (t) => { let n = 2; while (n > 1 && tw(n, t, true) > IW) n -= 0.25; text(c, n, RX + 8, ty, t, { bold: true }); ty += Math.round(16 * n) + 4; };
-  const para = (t) => { for (const l of wrap(t, IW, 4)) { text(c, 1, RX + 8, ty, l); ty += 17; } ty += 4; };
+  // ---- the report: what it means at the house, and a noir line ----
+  const RH = H - 44 - y;
+  decoTile(c, RX, y, RW, RH);
+  const IW = RW - 28;
+  let ty = y + 12;
+  const big = (t) => { let k = 2; while (k > 1 && tw(k, t, true) > IW) k -= 0.25; text(c, k, RX + 14, ty, t, { bold: true, v: 0 }); ty += Math.round(16 * k) + 3; };
+  const para = (t, max = 3) => { for (const l of wrap(t, IW, max)) { text(c, 1, RX + 14, ty, l, { v: 0 }); ty += 16; } ty += 3; };
   big(nowCloudy ? "VID HUSET: MOLN" : "VID HUSET: KLART");
   if (dir) {
-    para(`Molnen kommer från ${FROM_NAME[OPP[dir]]} och drar ${TO_NAME[dir]}, ca ${Math.round(speed)} km/h (${src}).`);
+    para(`Molnen kommer från ${FROM_NAME[OPP[dir]]} och drar ${TO_NAME[dir]}, ca ${Math.round(speed)} km/h (${src}).`, 2);
     big(eta ? (eta.toCloudy ? `MOLN OM ${eta.min} MIN` : `UPPEHÅLL OM ${eta.min} MIN`) : nowCloudy ? "MOLNIGT EN BRA STUND" : "KLART EN BRA STUND");
-    if (eta) para(`${eta.toCloudy ? "Nästa moln" : "Nästa glugg"} når huset kring kl ${hm(eta.at)}.`);
-  } else para("Molnen står still eller går inte att följa just nu (jämnt molntäcke).");
-  const next = hf.filter((h) => h.time > nowMs).slice(0, 3);
-  if (next.length && ty + 17 < y + BH - 6) para(`Prognos: ${next.map((h) => `${h.cover}% kl ${hh(h.time)}`).join(", ")}`);
+    if (eta) para(`${eta.toCloudy ? "Nästa moln" : "Nästa glugg"} når huset kring kl ${hm(eta.at)}.`, 1);
+  } else para("Molnen står still eller går inte att följa just nu (jämnt molntäcke).", 2);
+  const noir = (LINES[nowCloudy ? "moln" : "klart"] ?? [])[(Math.floor(nowMs / 10800000)) % 14];
+  if (noir && ty + 16 < y + RH - 8) para(`"${noir}"`, Math.max(1, Math.floor((y + RH - 10 - ty) / 16)));
 
-  text(c, 1, MX, H - 22, "Satellit: EUMETSAT (MTG, MSG). Prognos: MET Norway via Open-Meteo. Karta: OpenStreetMap-bidragsgivare.");
+  text(c, 1, RX + 4, H - 38, "Satellit EUMETSAT. Prognos MET Norway");
+  text(c, 1, RX + 4, H - 21, "via Open-Meteo. Karta OpenStreetMap.");
   const png = await toPng(c);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "molnen.png"), png);
