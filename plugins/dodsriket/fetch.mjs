@@ -407,14 +407,61 @@ function isNight(ms) {
 }
 
 // ---------------------------------------------------------------------------
+// The moon: its phase from the date alone (a mean synodic month counted from
+// a known new moon, 6 Jan 2000 18:14 UTC - good to well under a day)
+
+const SYNODIC = 29.530588853;
+function moonOf(ms) {
+  const age = ((((ms - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % SYNODIC) + SYNODIC) % SYNODIC;
+  const phase = age / SYNODIC; // 0 new, 0.5 full
+  const lit = (1 - Math.cos(2 * Math.PI * phase)) / 2;
+  const name = phase < 0.03 || phase > 0.97 ? "Nymåne" : phase < 0.22 ? "Ny skära" : phase < 0.28 ? "Halvmåne" : phase < 0.47 ? "Växande" : phase < 0.53 ? "FULLMÅNE" : phase < 0.72 ? "Avtagande" : phase < 0.78 ? "Halvmåne" : "Nedan";
+  return { age, phase, lit, name, full: phase >= 0.47 && phase < 0.53 };
+}
+// the moon as pixels: the lit part light, the dark part a ring and dust,
+// waxing lit from the right (as seen from Sweden)
+function drawMoon(c, cx, cy, n, moon) {
+  const R = 13, D = 28, phi = 2 * Math.PI * moon.phase;
+  const craters = [[-4, -5, 2], [5, -2, 3], [-2, 5, 2], [6, 6, 1.5], [-7, 1, 1.5]];
+  for (let gy = 0; gy < D; gy++) for (let gx = 0; gx < D; gx++) {
+    const x = (gx - 13.5) / R, y = (gy - 13.5) / R, r2 = x * x + y * y;
+    if (r2 > 1) continue;
+    const t = Math.cos(phi) * Math.sqrt(1 - y * y);
+    const lit = moon.phase < 0.5 ? x > t : x < -t;
+    let white;
+    if (lit) white = !craters.some(([a, b, rr]) => (gx - 13.5 - a) ** 2 + (gy - 13.5 - b) ** 2 <= rr * rr);
+    else white = r2 > 0.84; // the dark side: just its rim
+    if (white) fillRect2(c, cx - 14 * n + gx * n, cy - 14 * n + gy * n, n, n, 0);
+  }
+}
+// what the skeletons say when the moon is full (our own lines)
+const FULLMOON_LINES = [
+  "Fullmåne i natt. Benen lyser som nyputsat porslin.",
+  "Fullmåne. Varulvarna ringer och vill låna kammen.",
+  "Månen är full. Inte jag. Inte än.",
+  "Fullmåne över Gråboli. Skuggorna jobbar övertid.",
+  "Full måne, tomma ögonhålor. Perfekt utsikt.",
+  "I natt lyser månen. Ingen behöver lykta i graven.",
+  "Fullmåne. Kyrkogården har öppet hus.",
+  "Månen är rund som en skalle. Jag tar det personligt.",
+  "Fullmåne betyder dans. Revbenen skramlar i takt.",
+  "Full måne. Det är nu vi skelett ser bäst ut.",
+  "Fullmåne i kväll. Ta på dig ditt vitaste ben.",
+  "Månen är full och himlen bjuder. Skål i tomma glas.",
+  "Fullmåne. Även de döda får svårt att sova.",
+  "Månen stirrar. Jag stirrar tillbaka. Ingen blinkar.",
+];
+
+// ---------------------------------------------------------------------------
 // The picture
 
 async function render(m) {
+  const nowMs = process.env.DODSRIKET_NOW ? Date.parse(process.env.DODSRIKET_NOW) : Date.now();
   await loadFont();
   const c = createCanvas(W, H);
   const now = m.now ?? {};
   const k = kind(now.status);
-  const night = isNight(Date.now());
+  const night = isNight(nowMs);
 
   // ---- top: a black deco band with a sunburst and the title ----
   const BAND = 116;
@@ -486,7 +533,7 @@ async function render(m) {
       });
     }
     const lvl = elLevel(el?.avg);
-    if (lvl) for (const l of wrap(`"${pick(EL_LINES[lvl], m.today, Date.now(), 3)}"`, ew, tm ? 2 : 3)) { textN(c, 1, ex, ey, l, { v: 0 }); ey += LINE_H; }
+    if (lvl) for (const l of wrap(`"${pick(EL_LINES[lvl], m.today, nowMs, 3)}"`, ew, tm ? 2 : 3)) { textN(c, 1, ex, ey, l, { v: 0 }); ey += LINE_H; }
   }
 
   // ---- right: now ----
@@ -494,16 +541,23 @@ async function render(m) {
   textN(c, 2, RX, y, `Nu, kl ${now.hour ?? "--"}`, { bold: true });
   y += 38;
   const icon = drawIcon(now.status, night);
-  const tileW = 104, tileH = 124;
+  const tileW = 104, tileH = 124, wxX = W - 2 * tileW - 12;
+  decoTile(c, wxX, y, tileW, tileH);
+  if (icon) putN(c, icon, 3, wxX + Math.round((tileW - icon.w * 3) / 2), y + Math.round((tileH - icon.h * 3) / 2), 0);
+  // the moon tonight, beside the weather
+  const moon = moonOf(nowMs);
   decoTile(c, W - tileW, y, tileW, tileH);
-  if (icon) putN(c, icon, 3, W - tileW + Math.round((tileW - icon.w * 3) / 2), y + Math.round((tileH - icon.h * 3) / 2), 0);
+  drawMoon(c, W - tileW / 2, y + 52, 3, moon);
+  centerText(c, 1, W - tileW / 2, y + tileH - 24, moon.name, { bold: moon.full && textWidth(moon.name, true) <= tileW - 14, v: 0 });
   digiTemp(c, 10, RX, y + 8, now.temp ?? 0);
   y += 86;
   textN(c, 2, RX, y, `Känns som ${deg(now.feels)}`);
   y += 44;
   textN(c, 2, RX, y, nameOf(now.status), { bold: true });
   y += 36;
-  for (const l of wrap(`"${lineFor(k, m.today, Date.now())}"`, Math.floor((RW - 8) / 2), 2)) { textN(c, 2, RX, y, l); y += 32; }
+  // at full moon the reporter talks about the moon instead of the weather
+  const said = moon.full ? pick(FULLMOON_LINES, m.today, nowMs, 7) : lineFor(k, m.today, nowMs);
+  for (const l of wrap(`"${said}"`, Math.floor((RW - 8) / 2), 2)) { textN(c, 2, RX, y, l); y += 32; }
   y += 4;
   dotted(c, RX, W, y);
   y += 10;
