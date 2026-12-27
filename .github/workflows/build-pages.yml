@@ -111,6 +111,23 @@ jobs:
             done
           }
 
+      # --- Plugin #25: molnen (Molnen över Gråbo: the clouds moving over Gråbo
+      #     and past the house, from the satellite and the forecast; the house
+      #     only roughly, from the secrets GLASS_LAT / GLASS_LON. Draws at most
+      #     every 9 min (exit 3 = skipped) - then the last published files stay) ---
+      - name: Fetch molnen data
+        continue-on-error: true
+        env:
+          GLASS_LAT: ${{ secrets.GLASS_LAT }}
+          GLASS_LON: ${{ secrets.GLASS_LON }}
+        run: |
+          node plugins/molnen/fetch.mjs || {
+            mkdir -p public/molnen
+            for f in data.json molnen.png; do
+              curl -fsSL "https://hikmek.github.io/trmnl_plugins/molnen/$f" -o "public/molnen/$f" || true
+            done
+          }
+
       # --- Plugin #4: banksy (runs every cycle - no external network call,
       #     just picks a random pre-generated image from the committed
       #     gallery/) ---
@@ -296,7 +313,7 @@ jobs:
       - name: Fall back to last published data for any plugin that failed
         run: |
           set -e
-          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema nobelig bussen"
+          PLUGINS="weather-yr lunch-lerum bus-grabo banksy broforce pictures weather-gb news-gb forecast-gb maze storst-orden kafka solsystem isshow dodsriket nobel glassbilen ignobel flyg flyghistorik flygschema nobelig bussen molnen"
           for p in $PLUGINS; do
             if [ ! -f "public/$p/data.json" ]; then
               echo "No fresh data.json for $p this run - trying last published version"
@@ -336,6 +353,7 @@ jobs:
             <li><a href="flygschema/data.json">flygschema/data.json</a></li>
             <li><a href="nobelig/data.json">nobelig/data.json</a></li>
             <li><a href="bussen/data.json">bussen/data.json</a></li>
+            <li><a href="molnen/data.json">molnen/data.json</a></li>
           </ul>
           </body></html>
           EOF

@@ -1,0 +1,35 @@
+# molnen - Molnen över Gråbo
+
+Hur molnen rör sig över Gråbo och förbi vårt hus, som en skärm ur ett gammalt
+8-bitarsspel (egen NES-inspirerad stil: knubbiga pixelmoln med kontur, tegel,
+blockbokstäver - inga figurer eller grafik från något spel).
+
+- Stora kartan: ca 60 x 60 km runt Gråbo i 135 x 135 rutor (4 x 4 px), sjöar,
+  stora vägar och järnväg från OpenStreetMap (`basemap.mjs`), och molnen just
+  nu från satelliten. Tjocka/höga moln (kalla toppar i IR) är helvita, tunna
+  låter kartan synas igenom som prickar.
+- Banan: prickar längs molnens rörelse genom huset, en större prick var
+  10:e minut från -60 till +60 min, och en pil åt det håll de drar. ETA:
+  när nästa moln (eller nästa glugg) når huset, med en flagga på banan där
+  den kanten är nu.
+- Höger: senaste timmen (satellit, -60 / -30 min / senaste bilden) och
+  prognos de tre kommande timmarna (MET Nordic), samt vad det betyder vid
+  huset.
+
+Huset visas bara ungefär: en ring på ca 500 m, flyttad 150-350 m från den
+verkliga platsen, eftersom bilden är offentlig. Positionen kommer från
+hemligheterna GLASS_LAT / GLASS_LON (samma som glassbilen) och skrivs aldrig ut.
+
+Data (ingen nyckel):
+- EUMETSAT EUMETView WMS: MTG-I FCI IR 10,5 µm var 10:e minut och MSG:s
+  molnmask var 15:e minut.
+- Rörelsen: satellitens två senaste IR-bilder (20 min isär) jämförs över ca
+  200 x 200 km. Går det inte (jämnt molntäcke) används vinden på 850 hPa
+  från Open-Meteo.
+- Prognos: MET Nordic (MET Norway) via Open-Meteo, molnighet i 8 x 8 punkter.
+
+Ritas högst var 9:e minut (exit 3 = hoppade över).
+
+Polling URL: https://hikmek.github.io/trmnl_plugins/molnen/data.json
+
+Test utan nät: `MOLNEN_MOCK=1 MOLNEN_NOW=2026-12-27T08:30:00Z node plugins/molnen/fetch.mjs`
