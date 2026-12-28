@@ -26,6 +26,13 @@ export const IG_BORN = {
   "Justin Schmidt": 1947, "Thomas Thwaites": 1980, "Fredrik Sjöberg": 1958, "Milo Puhan": 1975, "James Heathcote": 1974,
   "Jean-Pierre Royet": 1951, "Marisa López-Teijón": 1960, "Akira Horiuchi": 1961, "Karen Pryor": 1932, "Fritz Strack": 1950,
   "Metin Eren": 1982, "Jan Zalasiewicz": 1954, "Homei Miyashita": 1976, "Ilona Croy": 1981,
+  // added: winners linked from Wikipedia's list of Ig Nobel winners (Wikidata), and
+  // Bower and Chorley from their ages in 1991 (67 and 62, NZ Herald)
+  "David Chorley": 1929, "Doug Bower": 1924, "Lee Kuan Yew": 1923, "Bijan Pakzad": 1940,
+  "Don Featherstone": 1936, "George Goble": 1952, "Jacques Chirac": 1932, "Robert Matthews": 1959,
+  "Michael Berry": 1941, "C. W. Moeliker": 1960, "Daisuke Inoue": 1940, "Michael Turvey": 1942,
+  "Ivan Schwab": 1948, "L. Mahadevan": 1965, "John Perry": 1943, "Joseph Keller": 1923,
+  "David Hu": 1979, "Charles Foster": 1962
 };
 
 export const IG_LAND = {
@@ -49,4 +56,13 @@ export const IG_LAND = {
   "Elisabeth Oberzaucher": "Österrike", "Karl Grammer": "Tyskland", "Justin Schmidt": "USA", "Thomas Thwaites": "Storbritannien",
   "Fredrik Sjöberg": "Sverige", "Akira Horiuchi": "Japan", "Karen Pryor": "USA", "Fritz Strack": "Tyskland",
   "Metin Eren": "Turkiet", "Jan Zalasiewicz": "Polen", "Homei Miyashita": "Japan",
+  // added: winners linked from Wikipedia's list of Ig Nobel winners (Wikidata), and
+  // Bower and Chorley from their ages in 1991 (67 and 62, NZ Herald)
+  "David Chorley": "Storbritannien", "Doug Bower": "Storbritannien", "Lee Kuan Yew": "Singapore", "Bijan Pakzad": "Iran/USA",
+  "Don Featherstone": "USA", "George Goble": "USA", "Jacques Chirac": "Frankrike", "Robert Matthews": "Storbritannien",
+  "Michael Berry": "Storbritannien", "C. W. Moeliker": "Nederländerna", "Daisuke Inoue": "Japan", "Michael Turvey": "USA/Storbritannien",
+  "Ivan Schwab": "USA", "L. Mahadevan": "Indien", "John Perry": "USA", "Joseph Keller": "USA",
+  "David Hu": "USA", "Charles Foster": "Storbritannien", "Daniel Oppenheimer": "USA", "Christoph Helmchen": "Tyskland",
+  "Gordon Pennycook": "Kanada", "Magnus Gens": "Sverige", "Julie Mennella": "USA", "Gary Beauchamp": "USA",
+  "Gilles Gignac": "Australien"
 };
