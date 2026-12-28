@@ -1,4 +1,4 @@
-// molnen: "Molnen över Gråbo" - how the clouds move over Gråbo and past our
+// molnen: "Dödsrikets moln" - how the clouds move over Gråbo and past our
 // house, as a chunky 8-bit game screen (our own NES-inspired style: puffy
 // pixel clouds with outlines, bricks, block letters - no game characters).
 //
@@ -391,7 +391,7 @@ async function main() {
     const a = Math.atan2(y - (BAND + 40), x - W / 2);
     if (Math.floor(((a + Math.PI) / Math.PI) * 36) % 2 === 0 && (x >> 1) % 2 === 0 && (y >> 1) % 2 === 0) setPixel(c, x, y, 0);
   }
-  const title = "MOLNEN ÖVER GRÅBO", n = 5, tW = decoWidth(title) * n, tX = Math.round((W - tW) / 2), tY = 22;
+  const title = "DÖDSRIKETS MOLN", n = 5, tW = decoWidth(title) * n, tX = Math.round((W - tW) / 2), tY = 22;
   fill(c, tX - 14, tY - 18, tW + 28, 10 * n + 26, 1);
   decoTitle(c, n, title, tX, tY, 0);
   for (const x of [tX - 10, tX + tW + 6]) for (let y = tY; y < tY + 10 * n; y += 6) fill(c, x, y, 4, 3, 0);
