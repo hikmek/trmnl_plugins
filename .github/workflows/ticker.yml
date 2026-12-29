@@ -1,0 +1,44 @@
+name: Ticker (build-pages every 15 min)
+
+# Our own alarm clock: starts "Build and deploy plugin data to GitHub Pages"
+# every 15 minutes, so the plugins stay fresh day and night without an
+# outside service (cron-job.org) or a personal token that can run out.
+#
+# One run kicks build-pages 22 times, 15 minutes apart (about 5.5 hours),
+# and then starts the next ticker run itself - a chain that keeps going.
+# The repository's own GITHUB_TOKEN may start workflow_dispatch runs, so no
+# secret is needed. The schedule below is only a backup that restarts the
+# chain if it ever stops; the concurrency group keeps it to one ticker at a
+# time (a second one waits and takes over when the first ends).
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: "17 */2 * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ticker
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start build-pages every 15 minutes (about 5.5 hours)
+        run: |
+          for i in $(seq 1 22); do
+            echo "tick $i at $(date -u +%H:%M)"
+            gh workflow run build-pages.yml --ref main || echo "could not start build-pages (will try again)"
+            sleep 900
+          done
+      - name: Start the next ticker run
+        if: always()
+        run: gh workflow run ticker.yml --ref main
