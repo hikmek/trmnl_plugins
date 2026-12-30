@@ -460,11 +460,15 @@ function renderSubject(c, year, prizes, history, ci, igYear, week) {
   textN(c, 1, qx, qy - 6, fik, { bold: textWidth(fik, true) <= qw }); qy += 16;
   names.slice(0, 2).forEach((nm, k) => grid(c, two ? qx + k * 68 : qx + Math.round((qw - 64) / 2), qy, wf.get(`i:${ig.year}:${nm}`), 2));
   const ages = names.map((nm) => { const b = IG_BORN[nm.replace(/ m\.fl\.$/, "")] ?? IG_BORN[nm]; const a = b ? ig.year - b : null; return a > 15 && a < 100 ? a : null; });
-  const ageTxt = ages.some((a) => a) ? (names.length === 1 ? `${ages[0]} år vid priset` : ages.map((a) => (a ? `${a} år` : "?")).slice(0, 2).join(" och ") + " vid priset") : "";
+  // no birth year known (most Ig winners have none in open sources): say so,
+  // and that a group or an organisation has no single age
+  const person = (nm) => /^[A-ZÀ-Ž][\p{L}.'-]+( [\p{L}.'-]+){1,3}$/u.test(nm.replace(/ m\.fl\.$/, ""));
+  const ageTxt = ages.some((a) => a) ? (names.length === 1 ? `${ages[0]} år vid priset` : ages.map((a) => (a ? `${a} år` : "?")).slice(0, 2).join(" och ") + " vid priset")
+    : !names.some(person) ? "En grupp - ingen ålder" : "Finns inget födelseår i någon öppen källa";
   const lands = [...new Set(names.map((nm) => IG_LAND[nm.replace(/ m\.fl\.$/, "")] ?? IG_LAND[nm]).filter(Boolean))].slice(0, 2).join(", ");
   const nl = lines(c, qx, qy + 86, qw, ig.who, ageTxt || lands ? 2 : 4, true);
   let ay = qy + 88 + nl;
-  if (ageTxt) ay += lines(c, qx, ay, qw, ageTxt, 2);
+  if (ageTxt) ay += lines(c, qx, ay, qw, ageTxt, 4);
   if (lands) ay += lines(c, qx, ay, qw, lands, 2);
   textAndDomain(c, IX + P, Math.max(textY, ay + 8), iw, bottom - 5, "VAD DE GJORDE", ig.what, [3, 2, 1], "ÄMNET BAKOM", domI);
 }
