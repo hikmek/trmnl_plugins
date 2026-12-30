@@ -9,10 +9,14 @@ name: Ticker (build-pages every 15 min)
 # The repository's own GITHUB_TOKEN may start workflow_dispatch runs, so no
 # secret is needed. The schedule below is only a backup that restarts the
 # chain if it ever stops; the concurrency group keeps it to one ticker at a
-# time (a second one waits and takes over when the first ends).
+# time (a second one waits and takes over when the first ends). A push to
+# main also starts it, so the chain comes back with every push even if
+# GitHub's schedule has stopped (as it largely has for this repo).
 
 on:
   workflow_dispatch: {}
+  push:
+    branches: [main]
   schedule:
     - cron: "17 */2 * * *"
 
