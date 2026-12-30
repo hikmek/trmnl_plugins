@@ -4,14 +4,19 @@ name: Ticker (build-pages every 15 min)
 # every 15 minutes, so the plugins stay fresh day and night without an
 # outside service (cron-job.org) or a personal token that can run out.
 #
-# One run kicks build-pages 22 times, 15 minutes apart (about 5.5 hours),
-# and then starts the next ticker run itself - a chain that keeps going.
+# How it keeps going:
+#   - each run kicks build-pages 22 times, 15 minutes apart (about 5.5 h)
+#   - at its START each run already orders its successor. The concurrency
+#     group lets only one ticker run at a time, so the successor waits in the
+#     queue and takes over the moment this run ends - also if this run
+#     crashes or is cancelled half-way. (Only one can wait; a newer one
+#     replaces the older one, so they never pile up.)
+#   - every start is tried up to 5 times, so a passing GitHub hiccup does not
+#     break the chain
+#   - a push to main, and GitHub's own schedule (unreliable for this repo),
+#     also start it, as backups
 # The repository's own GITHUB_TOKEN may start workflow_dispatch runs, so no
-# secret is needed. The schedule below is only a backup that restarts the
-# chain if it ever stops; the concurrency group keeps it to one ticker at a
-# time (a second one waits and takes over when the first ends). A push to
-# main also starts it, so the chain comes back with every push even if
-# GitHub's schedule has stopped (as it largely has for this repo).
+# secret is needed.
 
 on:
   workflow_dispatch: {}
@@ -36,13 +41,27 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - name: Order the next ticker run (it waits in the queue until this one ends)
+        run: |
+          for try in 1 2 3 4 5; do
+            gh workflow run ticker.yml --ref main && exit 0
+            echo "try $try failed, waiting"; sleep 30
+          done
+          echo "::warning::could not order the next ticker run - trying again at the end"
       - name: Start build-pages every 15 minutes (about 5.5 hours)
         run: |
           for i in $(seq 1 22); do
             echo "tick $i at $(date -u +%H:%M)"
-            gh workflow run build-pages.yml --ref main || echo "could not start build-pages (will try again)"
+            for try in 1 2 3 4 5; do
+              gh workflow run build-pages.yml --ref main && break
+              echo "try $try failed, waiting"; sleep 20
+            done
             sleep 900
           done
-      - name: Start the next ticker run
+      - name: Order the next ticker run again (in case the first order was lost)
         if: always()
-        run: gh workflow run ticker.yml --ref main
+        run: |
+          for try in 1 2 3 4 5; do
+            gh workflow run ticker.yml --ref main && exit 0
+            sleep 30
+          done

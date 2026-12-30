@@ -33,8 +33,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Manual runs (workflow_dispatch) always bypass the throttles below -
-      # if you're triggering it by hand, you want fresh data now.
-      FORCE_FETCH: ${{ github.event_name == 'workflow_dispatch' }}
+      # if you're triggering it by hand, you want fresh data now. The ticker
+      # (ticker.yml) also starts runs this way every 15 min, as
+      # github-actions[bot]; those keep the throttles.
+      FORCE_FETCH: ${{ github.event_name == 'workflow_dispatch' && github.triggering_actor != 'github-actions[bot]' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
