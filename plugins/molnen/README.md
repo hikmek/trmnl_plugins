@@ -30,6 +30,9 @@ Data (ingen nyckel):
   200 x 200 km. Går det inte (jämnt molntäcke) används vinden på 850 hPa
   från Open-Meteo.
 - Prognos: MET Nordic (MET Norway) via Open-Meteo, molnighet i 8 x 8 punkter.
+  Vägrar Open-Meteo (de begränsar GitHubs delade servrar) hämtas den direkt
+  från api.met.no i 5 x 5 punkter. Prognosen hämtas högst var 50:e minut och
+  sparas i forecast.json mellan körningarna (ingen husposition i den).
 
 Ritas högst var 9:e minut (exit 3 = hoppade över).
 

@@ -22,7 +22,9 @@
 //   - movement: the satellite's last two IR frames matched against each other
 //     over about 200 x 200 km; if that is unclear, the wind at 850 hPa from
 //     Open-Meteo
-//   - forecast: MET Nordic (MET Norway, via Open-Meteo), cloud cover on an
+//   - forecast: MET Nordic (MET Norway) - via Open-Meteo, or straight from
+//     api.met.no when Open-Meteo refuses GitHub's servers; fetched at most
+//     every 50 min and kept in forecast.json between runs; cloud cover on an
 //     8 x 8 grid over the map
 // MOLNEN_MOCK=1 draws made-up clouds (for testing without network).
 // Drawn at most every 9 minutes (a new satellite picture comes every 10).
@@ -101,6 +103,36 @@ async function forecastGrid(nowMs) {
   const times = (list[0]?.hourly?.time ?? []).map((t) => Date.parse(`${t}Z`));
   const hours = times.map((t, k) => ({ time: t, k })).filter((x) => x.time > nowMs - 1800000).slice(1, 4); // the next three whole hours
   return hours.map(({ time, k }) => ({ time, grid: Float32Array.from(list.map((p) => (p.hourly?.cloud_cover?.[k] ?? 0) / 100)), N }));
+}
+// MET Norway directly - the same MET Nordic model, and no shared rate limit
+// like Open-Meteo has for GitHub's servers: an N x N grid, a few at a time
+async function metnoSeries(lat, lon) {
+  const j = JSON.parse((await getBuf(`https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat.toFixed(3)}&lon=${lon.toFixed(3)}`)).toString());
+  return (j.properties?.timeseries ?? []).map((e) => ({ time: Date.parse(e.time), cover: e.data?.instant?.details?.cloud_area_fraction }));
+}
+async function forecastGridMetno(nowMs) {
+  const N = 5, pts = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pts.push([BBOX.n - ((j + 0.5) / N) * (BBOX.n - BBOX.s), BBOX.w + ((i + 0.5) / N) * (BBOX.e - BBOX.w)]);
+  const series = [];
+  for (let k = 0; k < pts.length; k += 5) series.push(...(await Promise.all(pts.slice(k, k + 5).map(([la, lo]) => metnoSeries(la, lo)))));
+  const hours = [1, 2, 3].map((h) => Math.floor(nowMs / 3600000) * 3600000 + h * 3600000);
+  return hours.map((time) => ({ time, N, grid: series.map((s) => (s.find((e) => e.time === time)?.cover ?? 0) / 100) }));
+}
+// the forecast changes once an hour: fetch it at most every 50 minutes and
+// keep it in public/molnen/forecast.json between runs (no house position in it)
+async function forecasts(nowMs, home) {
+  try {
+    const old = JSON.parse((await getBuf(`${BASE_URL}/forecast.json?t=${nowMs}`)).toString());
+    if (nowMs - old.fetched < 50 * 60000 && old.fc?.length) return old;
+  } catch { /* none yet - fetch */ }
+  let fc = [], via = null, hf = [];
+  try { fc = await forecastGrid(nowMs); via = "Open-Meteo"; } catch (e) { console.error("molnen: Open-Meteo grid:", e.message); }
+  if (!fc.length) try { fc = await forecastGridMetno(nowMs); via = "MET Norway"; } catch (e) { console.error("molnen: MET Norway grid:", e.message); }
+  try { hf = await houseForecast(home); } catch (e) {
+    console.error("molnen: Open-Meteo house:", e.message);
+    try { hf = (await metnoSeries(home.lat, home.lon)).slice(0, 8).map((x) => ({ time: x.time, cover: Math.round(x.cover ?? 0) })); } catch (e2) { console.error("molnen: MET Norway house:", e2.message); }
+  }
+  return { fetched: nowMs, via, fc: fc.map((f) => ({ time: f.time, N: f.N, grid: Array.from(f.grid) })), hf };
 }
 async function houseForecast(home) {
   const j = JSON.parse((await getBuf(`https://api.open-meteo.com/v1/forecast?latitude=${home.lat}&longitude=${home.lon}&hourly=cloud_cover,wind_speed_850hPa,wind_direction_850hPa&forecast_hours=6&timezone=GMT`)).toString());
@@ -354,8 +386,14 @@ async function main() {
     pic(IR, BBOX, G, tIR - 3600000, "ir"), pic(CLM, BBOX, G, tIR - 3600000, "clm"),
     pic(IR, WIDE, WIDE.n_px, tIR - 1200000, "ir"), pic(IR, WIDE, WIDE.n_px, tIR, "ir"), pic(CLM, WIDE, WIDE.n_px, tIR, "clm"),
   ]);
-  let fc = [], hf = [];
-  try { [fc, hf] = await Promise.all([mock ? Promise.resolve([1, 2, 3].map((k) => ({ time: Math.floor(nowMs / 3600000) * 3600000 + k * 3600000, N: 8, grid: Float32Array.from({ length: 64 }, (_, i) => Math.min(1, Math.max(0, mockField(BBOX.n - ((Math.floor(i / 8) + 0.5) / 8) * 0.54, BBOX.w + ((i % 8) + 0.5) / 8, nowMs + k * 3600000) * 1.2))) }))) : forecastGrid(nowMs), mock ? Promise.resolve([0, 1, 2, 3, 4].map((k) => ({ time: Math.floor(nowMs / 3600000) * 3600000 + k * 3600000, cover: [95, 80, 55, 30, 40][k], ws: 32, wd: 255 }))) : houseForecast(homeGeo)]); } catch (e) { console.error("forecast:", e.message); }
+  let fc = [], hf = [], fcache = null;
+  if (mock) {
+    fc = [1, 2, 3].map((k) => ({ time: Math.floor(nowMs / 3600000) * 3600000 + k * 3600000, N: 8, grid: Float32Array.from({ length: 64 }, (_, i) => Math.min(1, Math.max(0, mockField(BBOX.n - ((Math.floor(i / 8) + 0.5) / 8) * 0.54, BBOX.w + ((i % 8) + 0.5) / 8, nowMs + k * 3600000) * 1.2))) }));
+    hf = [0, 1, 2, 3, 4].map((k) => ({ time: Math.floor(nowMs / 3600000) * 3600000 + k * 3600000, cover: [95, 80, 55, 30, 40][k], ws: 32, wd: 255 }));
+  } else {
+    fcache = await forecasts(nowMs, homeGeo);
+    fc = fcache.fc.filter((f) => f.time > nowMs - 1800000); hf = fcache.hf ?? [];
+  }
 
   // ---- movement: km/h and a direction (dx east, dy south, km per minute) ----
   let mv = motion(wideA, wideB, WIDE.n_px), vx = 0, vy = 0, src = "satellit";
@@ -479,11 +517,12 @@ async function main() {
   const noir = (LINES[nowCloudy ? "moln" : "klart"] ?? [])[(Math.floor(nowMs / 10800000)) % 14];
   if (noir && ty + 16 < y + RH - 8) para(`"${noir}"`, Math.max(1, Math.floor((y + RH - 10 - ty) / 16)));
 
-  text(c, 1, RX + 4, H - 38, "Satellit EUMETSAT. Prognos MET Norway");
-  text(c, 1, RX + 4, H - 21, "via Open-Meteo. Karta OpenStreetMap.");
+  text(c, 1, RX + 4, H - 38, "Satellit EUMETSAT. Prognos MET Norway.");
+  text(c, 1, RX + 4, H - 21, "Karta OpenStreetMap.");
   const png = await toPng(c);
   await mkdir(PUBLIC_DIR, { recursive: true });
   await writeFile(path.join(PUBLIC_DIR, "molnen.png"), png);
+  if (fcache) await writeFile(path.join(PUBLIC_DIR, "forecast.json"), JSON.stringify(fcache));
   await writeFile(path.join(PUBLIC_DIR, "data.json"), JSON.stringify({
     plugin: "molnen",
     sky: nowCloudy ? "moln" : "klart",
